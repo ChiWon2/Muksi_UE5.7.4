@@ -58,6 +58,7 @@ void AWanderingCameraManager::InitializeCamera(APlayerController* PlayerControll
 	TargetArmLength = ClampZoomDistance(CameraBoom->TargetArmLength);
 	CameraBoom->TargetArmLength = TargetArmLength;
 	UpdateCameraPitch();
+	UpdateFoliageViewStage(false);
 }
 
 void AWanderingCameraManager::UpdateCamera(float DeltaTime, bool bAllowCameraInput)
@@ -88,6 +89,7 @@ void AWanderingCameraManager::UpdateCamera(float DeltaTime, bool bAllowCameraInp
 	const float CurrentArmLength = ClampZoomDistance(CameraBoom->TargetArmLength);
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CurrentArmLength, TargetArmLength, DeltaTime, ZoomInterpSpeed);
 	UpdateCameraPitch();
+	UpdateFoliageViewStage(true);
 }
 
 void AWanderingCameraManager::BeginDrag()
@@ -169,6 +171,36 @@ void AWanderingCameraManager::UpdateCameraPitch()
 	FRotator CameraRotation = CameraBoom->GetRelativeRotation();
 	CameraRotation.Pitch = FMath::Lerp(ClampedNearPitch, ClampedFarPitch, TransitionAlpha);
 	CameraBoom->SetRelativeRotation(CameraRotation);
+}
+
+void AWanderingCameraManager::UpdateFoliageViewStage(bool bUseHysteresis)
+{
+	const float MinDistance = FMath::Max(MinZoomDistance, 1.0f);
+	const float MediumDistance = FMath::Max(FoliageMediumEnterDistance, MinDistance + 1.0f);
+	const float FarDistance = FMath::Max(FoliageFarEnterDistance, MediumDistance + 1.0f);
+	const float TopViewDistance = FMath::Max(FoliageTopViewEnterDistance, FarDistance + 1.0f);
+	const float Hysteresis = bUseHysteresis ? FMath::Clamp(FoliageZoomHysteresis, 0.0f, MediumDistance - MinDistance - 1.0f) : 0.0f;
+	const float ZoomDistance = GetZoomDistance();
+
+	const auto HasReachedStage = [this, ZoomDistance, Hysteresis](EWanderingFoliageViewStage Stage, float EnterDistance)
+	{
+		const float Threshold = FoliageViewStage >= Stage ? EnterDistance - Hysteresis : EnterDistance;
+		return ZoomDistance >= Threshold;
+	};
+
+	EWanderingFoliageViewStage NewStage = EWanderingFoliageViewStage::Near;
+	if (HasReachedStage(EWanderingFoliageViewStage::TopView, TopViewDistance))
+		NewStage = EWanderingFoliageViewStage::TopView;
+	else if (HasReachedStage(EWanderingFoliageViewStage::Far, FarDistance))
+		NewStage = EWanderingFoliageViewStage::Far;
+	else if (HasReachedStage(EWanderingFoliageViewStage::Medium, MediumDistance))
+		NewStage = EWanderingFoliageViewStage::Medium;
+
+	if (FoliageViewStage == NewStage)
+		return;
+
+	FoliageViewStage = NewStage;
+	OnFoliageViewStageChanged.Broadcast(FoliageViewStage);
 }
 
 bool AWanderingCameraManager::ProjectScreenToDragPlane(const FVector2D& ScreenPosition, FVector& OutLocation) const

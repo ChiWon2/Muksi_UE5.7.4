@@ -10,6 +10,17 @@ class UCameraComponent;
 class USceneComponent;
 class USpringArmComponent;
 
+UENUM(BlueprintType)
+enum class EWanderingFoliageViewStage : uint8
+{
+	Near,
+	Medium,
+	Far,
+	TopView,
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FWanderingFoliageViewStageChanged, EWanderingFoliageViewStage);
+
 UCLASS(Blueprintable)
 class MUKSI_API AWanderingCameraManager : public AActor
 {
@@ -36,6 +47,11 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Wandering Camera")
 	float GetCameraPitch() const;
+
+	UFUNCTION(BlueprintPure, Category = "Wandering Camera|Foliage LOD")
+	EWanderingFoliageViewStage GetFoliageViewStage() const { return FoliageViewStage; }
+
+	FWanderingFoliageViewStageChanged OnFoliageViewStageChanged;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
@@ -71,6 +87,18 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Pitch", meta = (ClampMin = "1.0", Units = "cm"))
 	float PitchTransitionEndDistance = 18000.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Foliage LOD", meta = (ClampMin = "1.0", Units = "cm"))
+	float FoliageMediumEnterDistance = 4000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Foliage LOD", meta = (ClampMin = "1.0", Units = "cm"))
+	float FoliageFarEnterDistance = 8000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Foliage LOD", meta = (ClampMin = "1.0", Units = "cm"))
+	float FoliageTopViewEnterDistance = 10500.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Foliage LOD", meta = (ClampMin = "0.0", Units = "cm"))
+	float FoliageZoomHysteresis = 200.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Wandering Camera|Drag", meta = (ClampMin = "0.0"))
 	float DragThresholdPixels = 4.0f;
 
@@ -80,6 +108,7 @@ protected:
 private:
 	float ClampZoomDistance(float Distance) const;
 	void UpdateCameraPitch();
+	void UpdateFoliageViewStage(bool bUseHysteresis);
 	bool ProjectScreenToDragPlane(const FVector2D& ScreenPosition, FVector& OutLocation) const;
 	void UpdateDrag();
 
@@ -93,6 +122,7 @@ private:
 	float DragPlaneHeight = 0.0f;
 	FVector2D DragStartScreenPosition = FVector2D::ZeroVector;
 	FVector2D PreviousDragScreenPosition = FVector2D::ZeroVector;
+	EWanderingFoliageViewStage FoliageViewStage = EWanderingFoliageViewStage::Near;
 	bool bFollowingPlayer = true;
 	bool bReturningToPlayer = false;
 	bool bDragPressed = false;
