@@ -13,6 +13,7 @@ public class Muksi : ModuleRules
             "Core",
             "CoreUObject",
             "Engine",
+            "ChaosClothAssetEngine",
             "InputCore",
             "EnhancedInput",
             "GameplayTags",
