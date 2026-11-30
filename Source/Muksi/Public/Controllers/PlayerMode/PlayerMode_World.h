@@ -12,6 +12,7 @@ class AInteractionPointBase;
 class UWorldMapMarkerUIComponent;
 class UPathFollowingComponent;
 class APawn;
+class UNavigationQueryFilter;
 struct FPathFollowingResult;
 
 UCLASS()
@@ -20,6 +21,7 @@ class MUKSI_API UPlayerMode_World : public UPlayerModeBase
 	GENERATED_BODY()
 
 public:
+	UPlayerMode_World();
 	virtual void EnterMode(class AMuksiPlayerController* PlayerController) override;
 	virtual void ExitMode() override;
 	virtual void TickPlayerMode() override;
@@ -38,6 +40,10 @@ public:
 	AWanderingCameraManager* GetWanderingCameraManager() const { return WanderingCameraManager.Get(); }
 
 protected:
+	/** Set a Blueprint child of NavFilter_RoadPreferred to tune road / off-road travel costs. None uses normal navigation costs. */
+	UPROPERTY(EditDefaultsOnly, Category = "World Navigation")
+	TSubclassOf<UNavigationQueryFilter> NavigationFilterClass;
+
 	UPROPERTY(EditDefaultsOnly, Category = "World Input", meta = (ClampMin = "0.01", Units = "s"))
 	float RightClickMoveUpdateInterval = 0.1f;
 

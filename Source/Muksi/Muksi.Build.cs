@@ -40,6 +40,12 @@ public class Muksi : ModuleRules
             "PCG"
         });
 
+        // Landscape raster extraction and undo transactions are compiled only for editor targets.
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.Add("UnrealEd");
+        }
+
         // Uncomment if you are using Slate UI
         PrivateDependencyModuleNames.AddRange(new string[]
         {

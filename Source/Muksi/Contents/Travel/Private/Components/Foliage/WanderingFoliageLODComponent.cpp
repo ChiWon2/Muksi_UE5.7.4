@@ -182,8 +182,6 @@ void UWanderingFoliageLODComponent::ApplyViewStage(EWanderingFoliageViewStage St
 		}
 	}
 
-	const int32 RequestedLOD = GetLODForStage(Stage);
-	const bool bShowGrass = Stage < GrassHideFromStage;
 	for (const auto& Entry : FoliageMeshes)
 	{
 		UStaticMeshComponent* MeshComponent = Entry.Key.ResolveObjectPtr();
@@ -191,16 +189,11 @@ void UWanderingFoliageLODComponent::ApplyViewStage(EWanderingFoliageViewStage St
 			continue;
 
 		const FFoliageMeshState& State = Entry.Value;
-		if (State.bGrass)
-		{
-			MeshComponent->SetVisibility(bShowGrass && State.bOriginallyVisible);
-			continue;
-		}
+		const int32 RequestedLOD = GetLODForStage(Stage, State.bGrass);
+		const bool bShowRegularMesh = (State.bGrass ? RequestedLOD >= 0 : !bShowTopView) && State.bOriginallyVisible;
+		MeshComponent->SetVisibility(State.bTopView ? bShowTopView : bShowRegularMesh);
 
-		const bool bShowTree = !bShowTopView && State.bOriginallyVisible;
-		MeshComponent->SetVisibility(State.bTopView ? bShowTopView : bShowTree);
-
-		if (State.bTopView || !bShowTree || MeshComponent->IsA<UHierarchicalInstancedStaticMeshComponent>())
+		if (State.bTopView || !bShowRegularMesh || MeshComponent->IsA<UHierarchicalInstancedStaticMeshComponent>())
 			continue;
 
 		const UStaticMesh* Mesh = MeshComponent->GetStaticMesh();
@@ -213,17 +206,17 @@ void UWanderingFoliageLODComponent::ApplyViewStage(EWanderingFoliageViewStage St
 	}
 }
 
-int32 UWanderingFoliageLODComponent::GetLODForStage(EWanderingFoliageViewStage Stage) const
+int32 UWanderingFoliageLODComponent::GetLODForStage(EWanderingFoliageViewStage Stage, bool bGrass) const
 {
 	switch (Stage)
 	{
 	case EWanderingFoliageViewStage::Medium:
-		return MediumLOD;
+		return bGrass ? GrassMediumLOD : MediumLOD;
 	case EWanderingFoliageViewStage::Far:
-		return FarLOD;
+		return bGrass ? GrassFarLOD : FarLOD;
 	case EWanderingFoliageViewStage::TopView:
-		return TopViewFallbackLOD;
+		return bGrass ? GrassTopViewFallbackLOD : TopViewFallbackLOD;
 	default:
-		return NearLOD;
+		return bGrass ? GrassNearLOD : NearLOD;
 	}
 }
