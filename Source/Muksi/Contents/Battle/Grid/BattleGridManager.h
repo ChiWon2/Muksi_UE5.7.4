@@ -3,21 +3,23 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Muksi/Contents/Battle/Hex/HexOffsetCoord.h"
-#include "Muksi/Contents/Battle/Hex/HexGridMath.h"
 #include "Muksi/Contents/Battle/Grid/Core/BattleGridCell.h"
 #include "Muksi/Contents/Battle/Grid/Core/BattleGridState.h"
 #include "Muksi/Contents/Battle/Simulation/Data/BattleSimulationTypes.h"
-#include"Muksi/Contents/Battle/Data/MuksiBattleCardType.h"
 
 #include "Muksi/Contents/Battle/Grid/Generator/BattleGridTileGeneratorComponent.h"
 #include "Muksi/Contents/Battle/Grid/Navigation/BattleGridNavigationComponent.h"
 #include "Muksi/Contents/Battle/Grid/Presentation/BattleGridIndicatorComponent.h"
 #include "Muksi/Contents/Battle/Grid/Movement/BattleGridMoveTypes.h"
+#include "Muksi/Contents/Battle/Targeting/CardData/LinearTargetingData.h"
+#include "Muksi/Contents/Battle/Grid/BattleSidestepPlan.h"
 #include "BattleGridManager.generated.h"
 
 class ABattleGridTile;
 class ABattleCharacterBase;
 class ABattleSimulationCharacter;
+class ABattleArenaBounds;
+
 
 UCLASS()
 class MUKSI_API ABattleGridManager : public AActor
@@ -78,8 +80,8 @@ public:
 
 public:
 	const FBattleGridLayoutSettings& GetLayoutSettings() const;
-	int32 GetGridWidth() const { return GetLayoutSettings().GridWidth; }
-	int32 GetGridHeight() const { return GetLayoutSettings().GridHeight; }
+	int32 GetGridWidth() const;
+	int32 GetGridHeight() const;
 
 public:
 	const TArray<FBattleGridCell>& GetGridCells(EBattleSimulationWorldType WorldType) const;
@@ -95,6 +97,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Battle|Grid")
 	FBattleGridMoveResult ExecuteGridMove(const FBattleGridMoveRequest& Request);
+	bool ExecuteGridMovePair(const FBattleGridMoveRequest& FirstRequest,const FBattleGridMoveRequest& SecondRequest);
 
 
 	/** 일반 Actor용 이동. ABattleCharacterBase이면 ExecuteGridMove로 위임한다. */
@@ -125,4 +128,146 @@ public:
 private:
 	FBattleGridCell* GetMutableCellByCoord(EBattleSimulationWorldType WorldType, const FHexOffsetCoord& Coord);
 	TArray<FBattleGridCell>& GetMutableGridCells(EBattleSimulationWorldType WorldType);
+	
+	//일자 그리드 기능----------------------------------------------------------------------------------------------------
+public:
+	bool ApplyWorldGridVisuals(EBattleSimulationWorldType WorldType);
+	
+	UFUNCTION(BlueprintPure, Category = "Battle|Grid|Arena")
+	ABattleArenaBounds* GetArenaBounds() const
+	{
+		return ArenaBounds.Get();
+	}
+	
+
+	//현재 전투축을 기준으로 경기장 내부의 유효 거리 계산
+	bool GetArenaAxisRange(
+		const FVector& AxisOrigin,		//전투축 기준 월드 위치
+		const FVector& AxisDirection,	//전투축 방향
+		float Margin,					//경기장 외곽에서 확보할 여유 거리
+		float& OutMinDistance,			//음수 방향 거리
+		float& OutMaxDistance			//양수 방향 거리
+	) const;
+	
+
+	//상대를 회전축으로 횡이동 목적지가 경기장 내부인지 검사용
+	bool IsSidestepDestinationInsideArena(
+		const FVector& PivotLocation,	//PivotLocation 회전 중심 (상대 위치)
+		const FVector& TargetLocation,	//TargetLocation 회전 후 이동자 위치
+		float Margin					//Margin 경기장 경계에서 확보할 거리
+	) const;
+	
+	
+	bool TryBuildSidestepPlan(
+		const FVector& PivotLocation,
+		const FVector& MovingStartLocation,
+		float RequestedAngleDegrees,
+		float BoundaryMargin,
+		FBattleSidestepPlan& OutPlan
+	) const;
+	
+	
+	bool TryBuildSidestepExecutionPlan(
+		EBattleSimulationWorldType WorldType,
+		const ABattleCharacterBase* MovingCharacter,
+		EBattleSidestepDirection Direction,
+		FBattleSidestepPlan& OutPlan
+	) const;
+	
+	bool BuildSidestepPreviewTileTransforms(
+	const FBattleSidestepPlan& Plan,
+	TArray<FTransform>& OutValidTransforms,
+	TArray<FTransform>& OutInvalidTransforms
+) const;
+	
+	bool BuildRotatedLinearAxisTransform(
+	EBattleSimulationWorldType WorldType,
+	const FVector& PivotLocation,
+	float RotationDegrees,
+	FTransform& OutAxisTransform
+) const;
+	
+	
+	bool TryCalculateRotatedLinearRange(
+	EBattleSimulationWorldType WorldType,
+	const FTransform& NewAxisTransform,
+	float BoundaryMargin,
+	FBattleLinearIndexRange& OutNewRange,
+	int32& OutCoordShiftX
+	) const;
+	
+	
+	
+	bool TryBuildReindexedLinearCells(
+		EBattleSimulationWorldType WorldType,
+		const FBattleLinearIndexRange& NewRange,
+		TArray<FBattleGridCell>& OutCells
+	) const;
+	
+	bool ApplyRotatedLinearSimulationGrid(
+	EBattleSimulationWorldType WorldType,
+	const FTransform& NewAxisTransform,
+	const FBattleLinearIndexRange& NewRange
+);
+	
+	// Simulation World에만 횡이동 회전 적용
+	bool TryApplySimulationSidestepRotation(
+		EBattleSimulationWorldType WorldType,
+		const FBattleSidestepPlan& Plan
+	);
+
+	//새로운 전투축을 적용
+	//AxisTransform 갱신, 타일 Actor 위치 및 회전 갱신, Cell.WorldLocation 갱신
+	bool ApplyLinearAxisTransformToTiles(const FTransform& NewAxisTransform);
+	
+
+	//회전한 전투축, 새 인덱스 범위를 실제 그리드에 적용
+	bool ApplyRotatedLinearGrid(
+		const FTransform& NewAxisTransform,
+		const FBattleLinearIndexRange& NewRange
+	);
+	
+
+	//실제 전투 월드에서 횡이동 회전 적용
+	bool TryApplySidestepRotation(
+		ABattleCharacterBase* MovingCharacter,
+		ABattleCharacterBase* PivotCharacter,
+		float RequestedAngleDegrees,
+		FBattleSidestepPlan& OutPlan
+	);
+	//true -> 회전 결과를 그리드에 정상적으로 적용
+	//false -> 적용 실패
+	
+	
+	/**
+ * 경기장 경계를 기준으로
+ * 일자형 그리드의 최소/최대 칸 인덱스를 계산한다.
+ */
+	bool GetArenaGridIndexRange(
+		const FVector& AxisOrigin,
+		const FVector& AxisDirection,
+		float Margin,
+		int32& OutMinGridIndex,
+		int32& OutMaxGridIndex
+	) const;
+	
+	float GetSidestepDistanceCm() const
+	{
+		return SidestepDistanceCm;
+	}
+protected:
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Battle|Grid|Arena")
+	TObjectPtr<ABattleArenaBounds> ArenaBounds = nullptr;
+	
+	void CheckArenaBounds();
+private:
+	UPROPERTY(EditDefaultsOnly, Category = "Battle|Sidestep", meta = (ClampMin = "1.0", UIMin = "1.0"))
+	float SidestepDistanceCm = 100.0f;
+	// 실제 전투 그리드보다 표시할 셀이 많을 때 사용하는 추가 타일
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ABattleGridTile>> ExtraGridVisualTiles;
+
+	// 추가 표시용 타일 정리
+	void ClearExtraGridVisualTiles();
+	//------------------------------------------------------------------------------------------------------------------
 };

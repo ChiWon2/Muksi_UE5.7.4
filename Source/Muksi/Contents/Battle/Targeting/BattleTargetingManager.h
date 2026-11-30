@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "CardData/LinearTargetingData.h"
 #include "GameFramework/Actor.h"
 #include "Muksi/Contents/Battle/Hex/HexOffsetCoord.h"
 #include "Muksi/Contents/Battle/Data/BattlePhase.h"
@@ -17,10 +18,13 @@ class UMuksiBattleCardDataAsset;
 class UTargetingPresentationController;
 class UBattleTimerComponent;
 class UCurveFloat;
+class ABattleSidestepPreviewActor;
+class APlayerController;
 
 struct FHitResult;
 struct FTargetingIntent;
 struct FEnemySkillSelectResult;
+
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEnemyCardSelectionReady, UMuksiBattleCardDataAsset*, int32);
 DECLARE_MULTICAST_DELEGATE(FOnPlayerTargetingCancelled);
@@ -51,6 +55,13 @@ public:
 
     // PlayerMode command API. 입력 상태 판단과 Confirm/Undo/Cancel 규칙은 Manager가 소유한다.
     bool RequestConfirmPlayerTargeting();
+    
+    // 플레이어의 Sidestep 좌우 방향 선택
+    UFUNCTION(BlueprintCallable, Category = "Battle|Targeting|Sidestep")
+    bool RequestSelectPlayerSidestepDirection(EBattleSidestepDirection Direction);
+    bool HandlePlayerSidestepClick(APlayerController* PlayerController);
+    void UpdatePlayerSidestepHover(APlayerController* PlayerController);
+    
     bool RequestUndoOrCancelPlayerTargeting();
     void CancelPlayerTargeting();
     bool RequestUpdatePlayerTargeting(const FHitResult& HitResult, bool bHasHitResult);
@@ -96,6 +107,7 @@ private:
     void FinishCardRevealPresentation();
 
     bool CompletePlayerPanicTargeting();
+    
 private:
     UPROPERTY(Transient)
     TObjectPtr<ABattleManager> BattleManager = nullptr;
@@ -131,6 +143,25 @@ private:
     FTimerHandle CardRevealPreviewTimerHandle;
 
     FGuid PlayerTargetingSkillInstanceId;
+    
+    EBattleSidestepDirection HoveredSidestepDirection = EBattleSidestepDirection::None;
+    
+    // 에디터에서 사용할 Sidestep Preview BP 지정
+    UPROPERTY(EditInstanceOnly, Category = "Battle|Targeting|Sidestep")
+    TSubclassOf<ABattleSidestepPreviewActor> SidestepPreviewActorClass;
+    
+    
+    UPROPERTY(Transient)
+    TObjectPtr<ABattleSidestepPreviewActor> SidestepRightPreviewActor = nullptr;
+
+    // 실제 생성된 Preview Actor
+    UPROPERTY(Transient)
+    TObjectPtr<ABattleSidestepPreviewActor> SidestepPreviewActor = nullptr;
+    
+    
+    // 화면에 표시된 Sidestep Preview 타일의 월드 중심 위치
+    TArray<FVector> LeftSidestepPreviewCenters;
+    TArray<FVector> RightSidestepPreviewCenters;
     
     //스킬 선택 타이머----------------------------------------------------------------------------------------------------
 public:

@@ -113,10 +113,34 @@ UAnimMontage* UMuksiBattleAnimationComponent::FindMontage(const FName& AnimKey) 
 		return nullptr;
 	}
 
-	return AnimationData->FindMontage(AnimKey, CurrentWeaponType);
+	return AnimationData->FindMontage(AnimKey);
 }
 
 bool UMuksiBattleAnimationComponent::PlayBattleAnimation(const FName& AnimKey, float PlayRate)
+{
+	if (AnimKey.IsNone())
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("[BattleAnimationComponent] AnimKey is None."));
+		return false;
+	}
+
+	// 캐릭터 전용 AnimationData에서 Montage 검색
+	UAnimMontage* Montage = FindMontage(AnimKey);
+
+	if (!Montage)
+	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[BattleAnimationComponent] Montage not found. AnimKey=%s"),
+			*AnimKey.ToString());
+		return false;
+	}
+
+	return PlayBattleMontage(Montage, AnimKey, PlayRate);
+}
+
+bool UMuksiBattleAnimationComponent::PlayBattleMontage(UAnimMontage* Montage, const FName& SourceAnimKey,
+	float PlayRate)
 {
 	CacheMeshComponent();
 
@@ -125,43 +149,51 @@ bool UMuksiBattleAnimationComponent::PlayBattleAnimation(const FName& AnimKey, f
 		return false;
 	}
 
-	if (AnimKey.IsNone())
+	if (!Montage)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[BattleAnimationComponent] AnimKey is None."));
-		return false;
-	}
-
-	UAnimInstance* AnimInstance = CachedMeshComponent->GetAnimInstance();
-	if (!AnimInstance)
-	{
-		UE_LOG(LogTemp, Error, TEXT("[BattleAnimationComponent] AnimInstance is null. Owner=%s"),
+		UE_LOG(LogTemp, Error,
+			TEXT("[BattleAnimationComponent] Montage is null. Owner=%s"),
 			*GetNameSafe(GetOwner()));
 		return false;
 	}
 
-	UAnimMontage* Montage = FindMontage(AnimKey);
-	if (!Montage)
+	UAnimInstance* AnimInstance = CachedMeshComponent->GetAnimInstance();
+
+	if (!AnimInstance)
 	{
-		UE_LOG(LogTemp, Error, TEXT("[BattleAnimationComponent] Montage not found. WeaponType=%d AnimKey=%s"),
-			static_cast<int32>(CurrentWeaponType),
-			*AnimKey.ToString());
+		UE_LOG(LogTemp, Error,
+			TEXT("[BattleAnimationComponent] AnimInstance is null. Owner=%s"),
+			*GetNameSafe(GetOwner()));
 		return false;
 	}
 
-	AnimInstance->OnMontageEnded.RemoveDynamic(this, &UMuksiBattleAnimationComponent::HandleMontageEnded);
-	AnimInstance->OnMontageEnded.AddDynamic(this, &UMuksiBattleAnimationComponent::HandleMontageEnded);
+	// Montage 종료 이벤트 등록
+	AnimInstance->OnMontageEnded.RemoveDynamic(
+		this,
+		&UMuksiBattleAnimationComponent::HandleMontageEnded
+	);
 
+	AnimInstance->OnMontageEnded.AddDynamic(
+		this,
+		&UMuksiBattleAnimationComponent::HandleMontageEnded
+	);
+
+	// 현재 재생 정보 저장
 	CurrentMontage = Montage;
-	CurrentAnimKey = AnimKey;
+	CurrentAnimKey = SourceAnimKey;
 
+	// Montage 재생
 	const float PlayLength = AnimInstance->Montage_Play(Montage, PlayRate);
 
 	if (PlayLength <= 0.f)
 	{
 		CurrentMontage = nullptr;
 		CurrentAnimKey = NAME_None;
-		UE_LOG(LogTemp, Error, TEXT("[BattleAnimationComponent] Montage_Play failed. Montage=%s"),
+
+		UE_LOG(LogTemp, Error,
+			TEXT("[BattleAnimationComponent] Montage_Play failed. Montage=%s"),
 			*GetNameSafe(Montage));
+
 		return false;
 	}
 

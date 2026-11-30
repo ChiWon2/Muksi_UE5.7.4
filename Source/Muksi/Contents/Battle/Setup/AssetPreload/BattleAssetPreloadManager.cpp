@@ -32,6 +32,7 @@
 #include "Muksi/Contents/Battle/Execution/Executions/StatusEffect/StatusEffectExecutionData.h"
 #include "Muksi/Contents/Battle/FX/MuksiBattleFXComponent.h"
 #include "Muksi/Contents/Battle/FX/MuksiBattleFXDataAsset.h"
+#include "Muksi/Contents/Battle/Data/BattleCharacterInitData.h"
 #include "Muksi/Contents/Battle/RuntimeModifier/BattleActionRuntimeModifier.h"
 #include "Muksi/Contents/Battle/StatusEffect/ExecutionModifyStatusEffect.h"
 #include "Muksi/Contents/Battle/StatusEffect/MuksiStatusEffectRegistry.h"
@@ -47,7 +48,7 @@ bool UBattleAssetPreloadManager::Initialize(ABattleManager* InBattleManager, flo
     return true;
 }
 
-bool UBattleAssetPreloadManager::LoadAssetsForBattle(const UMuksiCharacterDataAsset* InPlayerCharacterData, const UMuksiCharacterDataAsset* InEnemyCharacterData, TFunction<void(bool)> InCompletionCallback)
+/*bool UBattleAssetPreloadManager::LoadAssetsForBattle(const UMuksiCharacterDataAsset* InPlayerCharacterData, const UMuksiCharacterDataAsset* InEnemyCharacterData, TFunction<void(bool)> InCompletionCallback)
 {
     if (!IsValid(BattleManager) || !IsValid(InPlayerCharacterData) || !IsValid(InEnemyCharacterData))
         return false;
@@ -61,6 +62,34 @@ bool UBattleAssetPreloadManager::LoadAssetsForBattle(const UMuksiCharacterDataAs
 
     CollectCharacterCardResources(PlayerCharacterData);
     CollectCharacterCardResources(EnemyCharacterData);
+    BeginStatusEffectPreload();
+    return true;
+}*/
+
+bool UBattleAssetPreloadManager::LoadAssetsForBattle(const UMuksiCharacterDataAsset* InPlayerCharacterData,
+    const UMuksiCharacterDataAsset* InEnemyCharacterData, const FBattleCharacterInitData& PlayerInitData,
+    TFunction<void(bool)> InCompletionCallback)
+{
+    if (!IsValid(BattleManager) ||
+        !IsValid(InPlayerCharacterData) ||
+        !IsValid(InEnemyCharacterData))
+    {
+        return false;
+    }
+
+    ReleaseLoadedAssets();
+    bLoading = true;
+
+    PlayerCharacterData = InPlayerCharacterData;
+    EnemyCharacterData = InEnemyCharacterData;
+    CompletionCallback = MoveTemp(InCompletionCallback);
+
+    // 플레이어: 최종 전투 스킬 목록
+    CollectPlayerCardResources(PlayerInitData);
+
+    // 적: 기존 CharacterDeck 사용
+    CollectCharacterCardResources(EnemyCharacterData);
+
     BeginStatusEffectPreload();
     return true;
 }
@@ -94,8 +123,10 @@ void UBattleAssetPreloadManager::ReleaseLoadedAssets()
     CompletionCallback = nullptr;
     PlayerCharacterData = nullptr;
     EnemyCharacterData = nullptr;
+    
     LoadedAssets.Reset();
     AnimKeys.Reset();
+    SkillMontagePaths.Reset();
     FXKeys.Reset();
     StatusEffectIDs.Reset();
     CameraKeys.Reset();
@@ -119,6 +150,27 @@ void UBattleAssetPreloadManager::CollectCharacterCardResources(const UMuksiChara
         CollectCardResources(PanicData.PenaltyCard, VisitedCards);
 }
 
+void UBattleAssetPreloadManager::CollectPlayerCardResources(const FBattleCharacterInitData& PlayerInitData)
+{
+    TSet<const UMuksiBattleCardDataAsset*> VisitedCards;
+
+    // 실제 전투에서 사용할 플레이어 스킬
+    for (const UMuksiBattleCardDataAsset* CardData : PlayerInitData.Skills)
+    {
+        CollectCardResources(CardData, VisitedCards);
+    }
+
+    // 시간 초과 패널티 카드
+    for (const FCharacterPanicData& PanicData : PlayerInitData.TimeoutPenalties)
+    {
+        CollectCardResources(PanicData.PenaltyCard, VisitedCards);
+    }
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[BattleAssetPreload] Player Skills Collected: %d"),
+        PlayerInitData.Skills.Num());
+}
+
 void UBattleAssetPreloadManager::CollectCardResources(const UMuksiBattleCardDataAsset* CardData, TSet<const UMuksiBattleCardDataAsset*>& VisitedCards)
 {
     if (!IsValid(CardData) || VisitedCards.Contains(CardData))
@@ -137,6 +189,13 @@ void UBattleAssetPreloadManager::CollectCardResources(const UMuksiBattleCardData
 
     if (CardData->bIsDeceiveCard)
         CollectCardResources(CardData->DeceivedCard, VisitedCards);
+    
+    // 강화 및 파생 스킬 추가 프리로드
+    for (const UMuksiBattleCardDataAsset* RelatedCard :
+         CardData->PreloadRelatedCards)
+    {
+        CollectCardResources(RelatedCard, VisitedCards);
+    }
 }
 
 void UBattleAssetPreloadManager::CollectExecutionResources(const TArray<FBattleExecutionEntry>& ExecutionEntries, const TArray<FBattleExecutionNotify>& ExecutionNotifies, const FString& SourceReason)
@@ -147,18 +206,47 @@ void UBattleAssetPreloadManager::CollectExecutionResources(const TArray<FBattleE
 
         if (const FPlayMontageExecutionData* MontageData = Entry.ExecutionData.GetPtr<FPlayMontageExecutionData>())
         {
-            if (!MontageData->AnimKey.IsNone())
+            // 캐릭터 공통 애니메이션
+            if (MontageData->bUseCharacterMontage)
             {
-                UE_LOG(LogTemp, Log, TEXT("[BattleAssetPreload] %s -> Execution [%s] -> AnimKey [%s] collected"), *EntrySourceReason, *ExecutionName, *MontageData->AnimKey.ToString());
-                AnimKeys.Add(MontageData->AnimKey);
+                if (!MontageData->AnimKey.IsNone())
+                {
+                    AnimKeys.Add(MontageData->AnimKey);
+
+                    UE_LOG(LogTemp, Log,
+                        TEXT("[BattleAssetPreload] %s -> Execution [%s] -> Character AnimKey [%s] collected"),
+                        *EntrySourceReason,
+                        *ExecutionName,
+                        *MontageData->AnimKey.ToString());
+                }
+            }
+            // 스킬 전용 애니메이션
+            else if (!MontageData->Montage.IsNull())
+            {
+                const FSoftObjectPath MontagePath =
+                    MontageData->Montage.ToSoftObjectPath();
+
+                AddAssetPathUnique(SkillMontagePaths, MontagePath);
+
+                UE_LOG(LogTemp, Log,
+                    TEXT("[BattleAssetPreload] %s -> Execution [%s] -> Skill Montage [%s] collected"),
+                    *EntrySourceReason,
+                    *ExecutionName,
+                    *MontagePath.ToString());
             }
 
+            // 기존 FX 경로 수집은 유지
             for (const FBattleFXKeyMapping& FXMapping : MontageData->FXMappings)
             {
                 if (FXMapping.FXDataAssetKey.IsNone())
                     continue;
 
-                UE_LOG(LogTemp, Log, TEXT("[BattleAssetPreload] %s -> Execution [%s] -> FXKey [%s] collected"), *EntrySourceReason, *ExecutionName, *FXMapping.FXDataAssetKey.ToString());
+                UE_LOG(LogTemp, Log,
+                    TEXT("[BattleAssetPreload] %s -> Execution [%s] -> FXKey [%s] collected"),
+                    *EntrySourceReason,
+                    *ExecutionName,
+                    *FXMapping.FXDataAssetKey.ToString());
+
                 FXKeys.Add(FXMapping.FXDataAssetKey);
             }
         }
@@ -383,11 +471,21 @@ void UBattleAssetPreloadManager::BeginFinalAssetPreload()
 {
     TArray<FSoftObjectPath> AssetPaths = StatusEffectAssetPaths;
 
+    // 스킬 전용 Montage 경로 추가
+    for (const FSoftObjectPath& MontagePath : SkillMontagePaths)
+    {
+        AddAssetPathUnique(AssetPaths, MontagePath);
+    }
+
+    // 캐릭터 공통 애니메이션 및 FX
     CollectCharacterPresentationAssets(PlayerCharacterData, AssetPaths);
     CollectCharacterPresentationAssets(EnemyCharacterData, AssetPaths);
+
     CollectBattleCameraAssets(AssetPaths);
 
-    UE_LOG(LogTemp, Log, TEXT("[BattleAssetPreload] Final Unique Asset Count: %d"), AssetPaths.Num());
+    UE_LOG(LogTemp, Log,
+        TEXT("[BattleAssetPreload] Final Unique Asset Count: %d"),
+        AssetPaths.Num());
 
     if (AssetPaths.IsEmpty())
     {
@@ -404,6 +502,13 @@ void UBattleAssetPreloadManager::BeginFinalAssetPreload()
 void UBattleAssetPreloadManager::HandleFinalAssetsLoaded()
 {
     TArray<FSoftObjectPath> AssetPaths = StatusEffectAssetPaths;
+
+    // 스킬 전용 Montage 추가
+    for (const FSoftObjectPath& MontagePath : SkillMontagePaths)
+    {
+        AddAssetPathUnique(AssetPaths, MontagePath);
+    }
+
     CollectCharacterPresentationAssets(PlayerCharacterData, AssetPaths);
     CollectCharacterPresentationAssets(EnemyCharacterData, AssetPaths);
     CollectBattleCameraAssets(AssetPaths);
@@ -411,11 +516,23 @@ void UBattleAssetPreloadManager::HandleFinalAssetsLoaded()
     for (const FSoftObjectPath& AssetPath : AssetPaths)
     {
         UObject* LoadedAsset = AssetPath.ResolveObject();
+
         if (IsValid(LoadedAsset))
+        {
             LoadedAssets.AddUnique(LoadedAsset);
+        }
+        else
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("[BattleAssetPreload] Failed to resolve asset: %s"),
+                *AssetPath.ToString());
+        }
     }
 
-    UE_LOG(LogTemp, Log, TEXT("[BattleAssetPreload] Async preload completed. Loaded Asset Count: %d"), LoadedAssets.Num());
+    UE_LOG(LogTemp, Log,
+        TEXT("[BattleAssetPreload] Async preload completed. Loaded Asset Count: %d"),
+        LoadedAssets.Num());
+
     BeginRenderPreparation();
 }
 

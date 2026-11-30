@@ -80,6 +80,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Battle Animation")
 	bool PlayBattleAnimation(const FName& AnimKey, float PlayRate = 1.0f);
+	
+	UFUNCTION(BlueprintCallable, Category = "Battle Animation")
+	bool PlayBattleMontage(UAnimMontage* Montage, const FName& SourceAnimKey, float PlayRate = 1.0f);
 
 	UFUNCTION(BlueprintPure, Category = "Battle Animation")
 	UAnimMontage* FindMontage(const FName& AnimKey) const;

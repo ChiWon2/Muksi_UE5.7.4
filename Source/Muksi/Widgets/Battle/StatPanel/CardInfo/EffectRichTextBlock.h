@@ -32,6 +32,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Effect Style")
 	TMap<FName, FEffectKeywordStyle> KeywordStyles;
 	
+	UStatusEffectDefinitionDataAsset* FindStatusEffectDefinition(FName EffectID) const;
+	
 public:
 	void ShowEffectDescriptionByHover(FName EffectID, const FEffectKeywordStyle& EffectStyle);
 	
@@ -57,8 +59,6 @@ protected:
 	float EffectIconScale = 1.0f;
 
 private:
-	UStatusEffectDefinitionDataAsset* FindStatusEffectDefinition(FName EffectID) const;
-
 	void EnsureEffectDescriptionPopup();
 	
 	

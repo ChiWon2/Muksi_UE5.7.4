@@ -3,6 +3,7 @@
 #include "Muksi/Contents/Battle/Character/BattleCharacterBase.h"
 #include "Muksi/Contents/Battle/Character/BattleStatComponent.h"
 #include "Muksi/Contents/Battle/Grid/BattleGridManager.h"
+#include "Muksi/Contents/Battle/Data/MuksiBattleCardDataAsset.h"
 #include "Muksi/Contents/Battle/Execution/Data/BattleExecutionTypes.h"
 #include "Muksi/Contents/Battle/Execution/Executions/Damage/DamageExecutionData.h"
 #include "Muksi/Contents/Battle/Execution/Executions/Damage/Modifier/DamageModifier.h"
@@ -104,7 +105,37 @@ void UDamageExecution::CollectTargets(const FBattleExecutionContext& Context, co
 int32 UDamageExecution::ApplyDamageModifiers(const FBattleExecutionContext& Context, const FDamageExecutionData& DamageData, ABattleCharacterBase* TargetCharacter) const
 {
 	int32 ModifiedDamage = DamageData.DamageValue;
+	
+	//무기 스탯 관련 대미지 계산
+	if (DamageData.CalculationMode == EDamageCalculationMode::WeaponAttack)
+	{
+		if (!IsValid(Context.Attacker.Get()) || !IsValid(Context.Card.Get()))
+		{
+			UE_LOG(LogTemp, Warning,
+				TEXT("[DamageExecution] Invalid Attacker or Card"));
+			return 0;
+		}
 
+		const UBattleStatComponent* AttackerStat = Context.Attacker->GetBattleStatComponent();
+
+		if (!IsValid(AttackerStat))
+		{
+			return 0;
+		}
+
+		const float Attack = AttackerStat->GetAttack();
+		const int32 WeaponBonus = AttackerStat->GetWeaponMasteryBonus(Context.Card->WeaponType);
+
+		ModifiedDamage = FMath::Max(0,FMath::RoundToInt(Attack + WeaponBonus));
+
+		UE_LOG(LogTemp, Log,
+			TEXT("[DamageExecution] Attack=%.1f WeaponBonus=%d BaseDamage=%d"),
+			Attack,
+			WeaponBonus,
+			ModifiedDamage);
+	}
+
+	//기존 DamageModifier <- 출혈이나 화상같은 기본 대미지 계산
 	for (const UMuksiDamageModifier* DamageModifier : DamageData.DamageModifiers)
 	{
 		if (!DamageModifier)

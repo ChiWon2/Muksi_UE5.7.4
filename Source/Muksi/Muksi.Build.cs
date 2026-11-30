@@ -31,13 +31,22 @@ public class Muksi : ModuleRules
             "MovieScene",
             "MovieSceneTracks"
         });
-
+        
         PrivateDependencyModuleNames.AddRange(new string[]
         {
             "CinematicCamera",
             "RenderCore",
             "RHI"
         });
+        
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.AddRange(new string[]
+            {
+                "UnrealEd",
+                "BlueprintGraph"
+            });
+        }
 
         // Uncomment if you are using Slate UI
         PrivateDependencyModuleNames.AddRange(new string[]

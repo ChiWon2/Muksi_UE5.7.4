@@ -17,9 +17,11 @@ void UPlayMontageExecution::Execute(const FBattleExecutionContext& Context, FBat
 
 	const FPlayMontageExecutionData* MontageData = Context.GetExecutionData<FPlayMontageExecutionData>();
 
-	if (!MontageData || MontageData->AnimKey.IsNone())
+	if (!MontageData || MontageData->AnimKey.IsNone() || (!MontageData->bUseCharacterMontage && MontageData->Montage.IsNull()))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[PlayMontageExecution] PlayMontageExecutionData is invalid."));
+		UE_LOG(LogTemp, Warning,
+			TEXT("[PlayMontageExecution] Invalid montage execution data."));
+
 		FinishPlayMontage();
 		return;
 	}
@@ -33,9 +35,27 @@ void UPlayMontageExecution::Execute(const FBattleExecutionContext& Context, FBat
 		return;
 	}
 
-	PlayingMontage = AnimationComponent->FindMontage(MontageData->AnimKey);
+	// 애니메이션 참조 방식에 따라 Montage 검색
+	if (MontageData->bUseCharacterMontage)
+	{
+		// 캐릭터 전용 AnimationDataAsset에서 검색
+		PlayingMontage =
+			AnimationComponent->FindMontage(MontageData->AnimKey);
+	}
+	else
+	{
+		// 스킬 Execution에 등록된 Montage 사용
+		PlayingMontage = MontageData->Montage.Get();
+	}
+
+	// Montage 검색 실패
 	if (!PlayingMontage)
 	{
+		UE_LOG(LogTemp, Error,
+			TEXT("[PlayMontageExecution] Montage not found. AnimKey=%s, UseCharacterMontage=%s"),
+			*MontageData->AnimKey.ToString(),
+			MontageData->bUseCharacterMontage ? TEXT("true") : TEXT("false"));
+
 		FinishPlayMontage();
 		return;
 	}
@@ -47,7 +67,7 @@ void UPlayMontageExecution::Execute(const FBattleExecutionContext& Context, FBat
 	if (MontageData->bWaitForMontageEnd)
 		AnimationComponent->OnBattleAnimationFinished.AddUniqueDynamic(this, &UPlayMontageExecution::HandleMontageFinished);
 
-	if (!AnimationComponent->PlayBattleAnimation(MontageData->AnimKey, MontageData->PlayRate))
+	if (!AnimationComponent->PlayBattleMontage(PlayingMontage, MontageData->AnimKey, MontageData->PlayRate))
 	{
 		if (MontageData->bWaitForMontageEnd)
 			AnimationComponent->OnBattleAnimationFinished.RemoveDynamic(this, &UPlayMontageExecution::HandleMontageFinished);

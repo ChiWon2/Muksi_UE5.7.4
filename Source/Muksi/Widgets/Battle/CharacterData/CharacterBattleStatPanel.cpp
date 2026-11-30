@@ -59,4 +59,48 @@ void UCharacterBattleStatPanel::SetData(ABattleCharacterBase* InCharacter)
 				? FText::AsNumber(SkillComponent->GetMaxSkillCost())
 				: EmptyText);
 	}
+	
+	// 검
+	if (TextBlock_SwordMastery)
+	{
+		TextBlock_SwordMastery->SetText(
+			IsValid(StatComponent)
+				? FText::AsNumber(
+					StatComponent->GetWeaponMasteryBonus(
+						EMuksiWeaponTypes::Sword))
+				: EmptyText);
+	}
+
+	// 창
+	if (TextBlock_SpearMastery)
+	{
+		TextBlock_SpearMastery->SetText(
+			IsValid(StatComponent)
+				? FText::AsNumber(
+					StatComponent->GetWeaponMasteryBonus(
+						EMuksiWeaponTypes::Spear))
+				: EmptyText);
+	}
+
+	// 주먹
+	if (TextBlock_FistMastery)
+	{
+		TextBlock_FistMastery->SetText(
+			IsValid(StatComponent)
+				? FText::AsNumber(
+					StatComponent->GetWeaponMasteryBonus(
+						EMuksiWeaponTypes::Fist))
+				: EmptyText);
+	}
+
+	// 둔기
+	if (TextBlock_BluntMastery)
+	{
+		TextBlock_BluntMastery->SetText(
+			IsValid(StatComponent)
+				? FText::AsNumber(
+					StatComponent->GetWeaponMasteryBonus(
+						EMuksiWeaponTypes::Blunt))
+				: EmptyText);
+	}
 }

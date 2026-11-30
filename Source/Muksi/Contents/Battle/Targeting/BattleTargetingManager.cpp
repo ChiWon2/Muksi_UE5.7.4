@@ -24,6 +24,9 @@
 #include "Muksi/Contents/Battle/Targeting/Preview/Context/TargetingPreviewContext.h"
 #include "Muksi/Contents/Battle/Targeting/Session/BattleTargetingSession.h"
 #include "Muksi/Contents/Battle/Timer/BattleTimerComponent.h"
+#include "Muksi/Contents/Battle/Targeting/Preview/Sidestep/BattleSidestepPreviewActor.h"
+#include "Muksi/Contents/Battle/Grid/Generator/BattleGridTileGeneratorComponent.h"
+#include "Muksi/Contents/Battle/Grid/Tiles/BattleGridTile.h"
 
 namespace
 {
@@ -71,7 +74,18 @@ void ABattleTargetingManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
     TargetingTask = nullptr;
     PlayerTargetingCard = nullptr;
     BattleManager = nullptr;
-
+    
+    if (IsValid(SidestepPreviewActor))
+    {
+        SidestepPreviewActor->Destroy();
+        SidestepPreviewActor = nullptr;
+    }
+    if (IsValid(SidestepRightPreviewActor))
+    {
+        SidestepRightPreviewActor->Destroy();
+        SidestepRightPreviewActor = nullptr;
+    }
+    
     Super::EndPlay(EndPlayReason);
 }
 
@@ -98,7 +112,91 @@ bool ABattleTargetingManager::InitializeBattleFlow(ABattleManager* InBattleManag
     if (!TargetingPresentationController)
         return false;
 
+    
+    //---------------------------------------------------------------------------------
     TargetingPresentationController->Initialize(BattleManager->GetBattleGridManager());
+    // Sidestep Preview Actor 생성
+    if (SidestepPreviewActorClass)
+    {
+        FActorSpawnParameters SpawnParams;
+        SpawnParams.Owner = this;
+
+        SidestepPreviewActor =
+            GetWorld()->SpawnActor<ABattleSidestepPreviewActor>(
+                SidestepPreviewActorClass,
+                FVector::ZeroVector,
+                FRotator::ZeroRotator,
+                SpawnParams
+            );
+
+        if (IsValid(SidestepPreviewActor))
+        {
+            SidestepPreviewActor->ClearPreview();
+        }
+    }
+    
+    // 오른쪽 횡이동 Preview Actor도 별도로 생성
+    if (SidestepPreviewActorClass &&
+        !IsValid(SidestepRightPreviewActor))
+    {
+        FActorSpawnParameters SpawnParams;
+        SpawnParams.Owner = this;
+
+        SidestepRightPreviewActor =
+            GetWorld()->SpawnActor<ABattleSidestepPreviewActor>(
+                SidestepPreviewActorClass,
+                FVector::ZeroVector,
+                FRotator::ZeroRotator,
+                SpawnParams
+            );
+
+        if (IsValid(SidestepRightPreviewActor))
+        {
+            SidestepRightPreviewActor->ClearPreview();
+        }
+    }
+    
+    // 기존 1D 그리드에서 사용하는 타일 클래스를
+    // 양쪽 Sidestep Preview Actor에 전달한다.
+    ABattleGridManager* GridManager =
+        BattleManager->GetBattleGridManager();
+
+    if (IsValid(GridManager))
+    {
+        UBattleGridTileGeneratorComponent* Generator =
+            GridManager->GetBattleGridGeneratorComponent();
+
+        if (IsValid(Generator))
+        {
+            const TSubclassOf<ABattleGridTile> TileClass = Generator->GetLinearTileClass();
+
+            if (TileClass)
+            {
+                if (IsValid(SidestepPreviewActor))
+                {
+                    SidestepPreviewActor->SetPreviewTileClass(
+                        TileClass
+                    );
+                }
+
+                if (IsValid(SidestepRightPreviewActor))
+                {
+                    SidestepRightPreviewActor->SetPreviewTileClass(
+                        TileClass
+                    );
+                }
+            }
+            else
+            {
+                UE_LOG(
+                    LogTemp,
+                    Warning,
+                    TEXT("[Sidestep] LinearTileClass is not assigned.")
+                );
+            }
+        }
+    }
+    //---------------------------------------------------------------------------------
     
     PlayerSelectTimer->OnTimerExpired.AddUniqueDynamic(this, &ABattleTargetingManager::HandlePlayerSelectTimeout);
     EnemySelectTimer->OnTimerExpired.AddUniqueDynamic(this, &ABattleTargetingManager::HandleEnemySelectTimeout);
@@ -195,6 +293,19 @@ void ABattleTargetingManager::HandlePhaseExecutionRequested(EBattlePhase OldPhas
 
 void ABattleTargetingManager::ResetPlayerTargeting()
 {
+    
+    if (IsValid(SidestepPreviewActor))
+    {
+        SidestepPreviewActor->ClearPreview();
+    }
+    
+    if (IsValid(SidestepRightPreviewActor))
+    {
+        SidestepRightPreviewActor->ClearPreview();
+    }
+    LeftSidestepPreviewCenters.Reset();
+    RightSidestepPreviewCenters.Reset();
+    
     TargetingTask = nullptr;
     PlayerTargetingSession = nullptr;
     TargetingPresentationController->ClearCurrentStepPreview();
@@ -218,31 +329,328 @@ void ABattleTargetingManager::ResetEnemyTargeting()
 
 void ABattleTargetingManager::RefreshTargetingPresentation(const UBattleTargetingSession* Session)
 {
-    if (!Session)
+    if (!IsValid(TargetingPresentationController.Get()))
+    {
+        return;
+    }
+
+    if (!IsValid(Session))
     {
         TargetingPresentationController->ClearCurrentStepPreview();
         return;
     }
 
-    const FTargetingStepCardData* StepData = Session->GetCurrentStepData();
+    ABattleGridManager* GridManager =
+        BattleManager
+            ? BattleManager->GetBattleGridManager()
+            : nullptr;
+    
+    
+    // ==========================================
+    // 1차원 Sidestep Preview
+    // ==========================================
+    if (IsValid(GridManager) &&
+        GridManager->GetGridHeight() == 1 &&
+        Session->GetLinearTargetingData().TargetingType ==
+            EBattleTargetingType::Sidestep)
+    {
+        LeftSidestepPreviewCenters.Reset();
+        RightSidestepPreviewCenters.Reset();
+        
+        TargetingPresentationController->ClearCurrentStepPreview();
+        GridManager->ClearAllTargetIndicators();
+
+        if (IsValid(SidestepPreviewActor))
+        {
+            SidestepPreviewActor->ClearPreview();
+        }
+
+        if (IsValid(SidestepRightPreviewActor))
+        {
+            SidestepRightPreviewActor->ClearPreview();
+        }
+
+        if (!Session->IsSelecting())
+        {
+            return;
+        }
+        // 요청 목적지에 가장 가까운 Preview 타일을 찾고,
+        // 그 타일에 기존 Targeting 방식의 선택 표시를 생성
+        const auto ShowSelectedDestination =
+            [](ABattleSidestepPreviewActor* PreviewActor,
+               const FBattleSidestepPlan& Plan,
+               const TArray<FTransform>& ValidTransforms,
+               const TArray<FTransform>& InvalidTransforms)
+            {
+                if (!IsValid(PreviewActor))
+                {
+                    return;
+                }
+
+                float BestDistanceSquared =
+                    TNumericLimits<float>::Max();
+
+                const FTransform* DestinationTransform = nullptr;
+
+                const auto FindNearest =
+                    [&](const TArray<FTransform>& Transforms)
+                    {
+                        for (const FTransform& Transform : Transforms)
+                        {
+                            const float DistanceSquared =
+                                FVector::DistSquared2D(
+                                    Transform.GetLocation(),
+                                    Plan.RequestedDestination
+                                );
+
+                            if (DistanceSquared < BestDistanceSquared)
+                            {
+                                BestDistanceSquared = DistanceSquared;
+                                DestinationTransform = &Transform;
+                            }
+                        }
+                    };
+
+                FindNearest(ValidTransforms);
+                FindNearest(InvalidTransforms);
+
+                if (DestinationTransform)
+                {
+                    PreviewActor->ShowDestinationIndicator(
+                        *DestinationTransform
+                    );
+                }
+            };
+
+        // 왼쪽 Preview
+        if (IsValid(SidestepPreviewActor))
+        {
+            FBattleSidestepPlan LeftPlan;
+            
+
+            if (Session->TryBuildSidestepPreviewPlan(
+                EBattleSidestepDirection::Left,
+                LeftPlan))
+            {
+                
+                TArray<FTransform> LeftValidTransforms;
+                TArray<FTransform> LeftInvalidTransforms;
+
+                if (GridManager->BuildSidestepPreviewTileTransforms(
+                    LeftPlan,
+                    LeftValidTransforms,
+                    LeftInvalidTransforms))
+                {
+                    SidestepPreviewActor->ShowPreview(
+                        LeftValidTransforms,
+                        LeftInvalidTransforms
+                    );
+                    // 실제 표시된 왼쪽 Preview의 타일 중심 저장
+                    for (const FTransform& Transform : LeftValidTransforms)
+                    {
+                        LeftSidestepPreviewCenters.Add(
+                            Transform.GetLocation()
+                        );
+                    }
+
+                    for (const FTransform& Transform : LeftInvalidTransforms)
+                    {
+                        LeftSidestepPreviewCenters.Add(
+                            Transform.GetLocation()
+                        );
+                    }
+                }
+                if (HoveredSidestepDirection == EBattleSidestepDirection::Left)
+                {
+                    ShowSelectedDestination(
+                        SidestepPreviewActor,
+                        LeftPlan,
+                        LeftValidTransforms,
+                        LeftInvalidTransforms
+                    );
+                }
+            }
+        }
+        
+
+        // 오른쪽 Preview
+        if (IsValid(SidestepRightPreviewActor))
+        {
+            FBattleSidestepPlan RightPlan;
+
+            if (Session->TryBuildSidestepPreviewPlan(
+                EBattleSidestepDirection::Right,
+                RightPlan))
+            {
+                TArray<FTransform> RightValidTransforms;
+                TArray<FTransform> RightInvalidTransforms;
+
+                if (GridManager->BuildSidestepPreviewTileTransforms(
+                    RightPlan,
+                    RightValidTransforms,
+                    RightInvalidTransforms))
+                {
+                    SidestepRightPreviewActor->ShowPreview(
+                        RightValidTransforms,
+                        RightInvalidTransforms
+                    );
+                    
+                    // 실제 표시된 오른쪽 Preview의 타일 중심 저장
+                    for (const FTransform& Transform : RightValidTransforms)
+                    {
+                        RightSidestepPreviewCenters.Add(
+                            Transform.GetLocation()
+                        );
+                    }
+
+                    for (const FTransform& Transform : RightInvalidTransforms)
+                    {
+                        RightSidestepPreviewCenters.Add(
+                            Transform.GetLocation()
+                        );
+                    }
+                }
+                if (HoveredSidestepDirection == EBattleSidestepDirection::Right)
+                {
+                    ShowSelectedDestination(
+                        SidestepRightPreviewActor,
+                        RightPlan,
+                        RightValidTransforms,
+                        RightInvalidTransforms
+                    );
+                }
+            }
+        }
+        return;
+    }
+    
+
+    // ==========================================
+    // 1차원 Stationary Preview
+    // ==========================================
+    if (IsValid(GridManager) &&
+        GridManager->GetGridHeight() == 1 &&
+        Session->GetLinearTargetingData().ActionMode ==
+            ELinearTargetActionMode::Stationary)
+    {
+        TargetingPresentationController->ClearCurrentStepPreview();
+
+        if (!Session->IsSelecting())
+        {
+            return;
+        }
+
+        const FTargetingStepResult& TargetingStep =
+            Session->GetCurrentStepResult();
+
+        TArray<FHexOffsetCoord> HighlightCoords;
+
+        // 캐릭터가 서 있는 칸도 Preview에 포함
+        if (TargetingStep.Step.HasOriginCoord())
+        {
+            HighlightCoords.AddUnique(TargetingStep.Step.OriginCoord);
+        }
+
+        // Front / Back / Both 범위 전체 수집
+        for (const FTargetingGroup& Group : TargetingStep.Groups)
+        {
+            for (const FHexOffsetCoord& Coord : Group.PathCoords)
+            {
+                HighlightCoords.AddUnique(Coord);
+            }
+        }
+
+        GridManager->SetTargetIndicators(HighlightCoords);
+
+        GridManager->SetTargetIndicators(HighlightCoords);
+
+        return;
+    }
+    
+    // ==========================================
+    // 새로운 1차원 MoveToTarget Preview
+    // ==========================================
+    if (IsValid(GridManager) &&
+        GridManager->GetGridHeight() == 1 &&
+        Session->GetLinearTargetingData().ActionMode ==
+            ELinearTargetActionMode::MoveToTarget)
+    {
+        // 기존 Step 기반 Preview 정리
+        TargetingPresentationController->ClearCurrentStepPreview();
+
+        if (!Session->IsSelecting())
+        {
+            return;
+        }
+
+        const FTargetingStepResult& TargetingStep = Session->GetCurrentStepResult();
+        
+
+        TArray<FHexOffsetCoord> HighlightCoords;
+
+
+        // 목적지를 선택하지 않았더라도
+        // 캐릭터가 서 있는 칸은 항상 표시
+        if (const ABattleCharacterBase* SourceCharacter =
+                Session->GetSourceCharacter())
+        {
+            const FHexOffsetCoord OriginCoord =
+                SourceCharacter->GetCharacterCoord();
+
+            if (GridManager->IsValidCoord(OriginCoord))
+            {
+                HighlightCoords.AddUnique(OriginCoord);
+            }
+        }
+
+        // 유효한 목적지를 선택했다면 경로도 함께 표시
+        if (TargetingStep.Step.HasOriginCoord() &&
+            TargetingStep.Step.HasTargetCoord())
+        {
+            for (const FTargetingGroup& Group : TargetingStep.Groups)
+            {
+                for (const FHexOffsetCoord& Coord : Group.PathCoords)
+                {
+                    HighlightCoords.AddUnique(Coord);
+                }
+            }
+        }
+
+        GridManager->SetTargetIndicators(HighlightCoords);
+
+        return;
+    }
+
+    // ==========================================
+    // 기존 Targeting Preview 유지
+    // ==========================================
+    const FTargetingStepCardData* StepData =
+        Session->GetCurrentStepData();
+
     if (!StepData)
     {
         TargetingPresentationController->ClearCurrentStepPreview();
         return;
     }
 
-    const FTargetingStepResult& TargetingStep = Session->GetCurrentStepResult();
-    if (!TargetingStep.Step.HasOriginCoord() || !TargetingStep.Step.HasTargetCoord())
+    const FTargetingStepResult& TargetingStep =
+        Session->GetCurrentStepResult();
+
+    if (!TargetingStep.Step.HasOriginCoord() ||
+        !TargetingStep.Step.HasTargetCoord())
     {
         TargetingPresentationController->ClearCurrentStepPreview();
         return;
     }
 
     FTargetingPreviewContext PreviewContext;
+
     PreviewContext.SourceCharacter = Session->GetSourceCharacter();
-    PreviewContext.GridManager = BattleManager->GetBattleGridManager();
+
+    PreviewContext.GridManager = GridManager;
     PreviewContext.StepData = StepData;
     PreviewContext.TargetingStep = &TargetingStep;
+
     PreviewContext.PresentationSettings = &StepData->Presentation.Phases.Targeting;
 
     TargetingPresentationController->PresentCurrentStep(PreviewContext);
@@ -250,6 +658,16 @@ void ABattleTargetingManager::RefreshTargetingPresentation(const UBattleTargetin
 
 void ABattleTargetingManager::ClearAllTargeting()
 {
+    if (IsValid(SidestepPreviewActor))
+    {
+        SidestepPreviewActor->ClearPreview();
+    }
+    if (IsValid(SidestepRightPreviewActor))
+    {
+        SidestepRightPreviewActor->ClearPreview();
+    }
+    LeftSidestepPreviewCenters.Reset();
+    RightSidestepPreviewCenters.Reset();
     PlayerTargetingSession = nullptr;
     EnemyTargetingSession = nullptr;
 
@@ -272,14 +690,34 @@ bool ABattleTargetingManager::RequestPlayerCardSelection(UMuksiBattleCardDataAss
         CompletedTask->Complete();
     }
 
-    // Phase delegate broadcast가 끝난 뒤 즉시 완료 카드를 처리해 재진입 전환을 피한다.
-    if (PlayerTargetingSession && PlayerTargetingSession->IsCompleted())
+    
+    ABattleGridManager* GridManager =
+        BattleManager->GetBattleGridManager();
+
+    const bool bAwaitingStationaryConfirmation =
+        IsValid(GridManager) &&
+        GridManager->GetGridHeight() == 1 &&
+        IsValid(PlayerTargetingCard.Get()) &&
+        PlayerTargetingCard->LinearTargeting.ActionMode ==
+            ELinearTargetActionMode::Stationary &&
+        IsValid(PlayerTargetingSession.Get()) &&
+        PlayerTargetingSession->IsCompleted();
+
+    // Stationary가 아닌 기존 자동 완료 카드 처리 유지
+    if (PlayerTargetingSession &&
+        PlayerTargetingSession->IsCompleted() &&
+        !bAwaitingStationaryConfirmation)
     {
         CompletePlayerTargeting();
     }
 
-    const FBattleAction* PlayerAction = BattleRuntimeContext->GetPlayerExchangeAction(BattleManager->GetCurrentExchange());
-    return CanProcessPlayerTargetingInput() || PlayerAction != nullptr;
+    const FBattleAction* PlayerAction =
+        BattleRuntimeContext->GetPlayerExchangeAction(
+            BattleManager->GetCurrentExchange());
+
+    return CanProcessPlayerTargetingInput() ||
+           PlayerAction != nullptr ||
+           bAwaitingStationaryConfirmation;
 }
 
 bool ABattleTargetingManager::RequestPlayerPanicTargeting(UMuksiBattleCardDataAsset* PanicCard)
@@ -399,12 +837,17 @@ bool ABattleTargetingManager::StartPlayerTargeting()
     }
 
     PlayerTargetingSession = NewObject<UBattleTargetingSession>(this);
-    if (!PlayerTargetingSession || !PlayerTargetingSession->StartSession(PlayerTargetingActor, RuntimeGridManager, PlayerTargetingWorldType, PlayerTargetingCard->TargetingData))
+    if (!PlayerTargetingSession || !PlayerTargetingSession->StartSession(PlayerTargetingActor, RuntimeGridManager, PlayerTargetingWorldType, PlayerTargetingCard->TargetingData,PlayerTargetingCard->LinearTargeting))
     {
         PlayerTargetingSession = nullptr;
         return false;
     }
-    RefreshTargetingPresentation(PlayerTargetingSession);
+    
+    // Targeting 진입 시 Preview 초기 표시
+    RefreshTargetingPresentation(
+        PlayerTargetingSession.Get()
+    );
+
     return true;
 }
 
@@ -425,6 +868,165 @@ bool ABattleTargetingManager::RequestConfirmPlayerTargeting()
     }
 
     return ConfirmResult != ETargetingConfirmResult::Failed;
+}
+
+bool ABattleTargetingManager::RequestSelectPlayerSidestepDirection(EBattleSidestepDirection Direction)
+{
+    // Targeting 단계에서만 입력 허용
+    if (!CanProcessPlayerTargetingInput())
+    {
+        return false;
+    }
+
+    // Sidestep 카드인지 확인
+    if (!IsValid(PlayerTargetingCard.Get()) ||
+        PlayerTargetingCard->LinearTargeting.TargetingType !=
+            EBattleTargetingType::Sidestep)
+    {
+        return false;
+    }
+
+    // 좌우 방향을 Session에 전달
+    if (!PlayerTargetingSession->SelectSidestepDirection(Direction))
+    {
+        return false;
+    }
+
+    // 선택한 방향에 맞춰 Preview 갱신
+    RefreshTargetingPresentation(PlayerTargetingSession.Get());
+
+    return true;
+}
+
+bool ABattleTargetingManager::HandlePlayerSidestepClick(APlayerController* PlayerController)
+{
+    // Sidestep Targeting 중인지 확인
+    if (!CanProcessPlayerTargetingInput() ||
+        !IsValid(PlayerTargetingCard.Get()) ||
+        PlayerTargetingCard->LinearTargeting.TargetingType !=
+            EBattleTargetingType::Sidestep)
+    {
+        return false;
+    }
+
+    // 클릭 순간의 마우스 위치로 Hover 방향 갱신
+    UpdatePlayerSidestepHover(PlayerController);
+
+    // Preview 영역 밖이라면 방향을 선택하지 않음
+    if (HoveredSidestepDirection ==
+        EBattleSidestepDirection::None)
+    {
+        return true;
+    }
+
+    const EBattleSidestepDirection Direction =
+        HoveredSidestepDirection;
+
+    if (RequestSelectPlayerSidestepDirection(Direction))
+    {
+        UE_LOG(
+            LogTemp,
+            Log,
+            TEXT("[Sidestep] Selected Direction: %s"),
+            Direction == EBattleSidestepDirection::Left
+                ? TEXT("Left")
+                : TEXT("Right")
+        );
+
+        // 방향 선택 후 Targeting 확정
+        return RequestConfirmPlayerTargeting();
+    }
+
+
+    // Sidestep 클릭만 처리하고 Targeting 확정은 하지 않음
+    return true;
+}
+
+void ABattleTargetingManager::UpdatePlayerSidestepHover(APlayerController* PlayerController)
+{
+    if (!CanProcessPlayerTargetingInput() ||
+        !IsValid(PlayerTargetingCard.Get()) ||
+        PlayerTargetingCard->LinearTargeting.TargetingType !=
+            EBattleTargetingType::Sidestep)
+    {
+        HoveredSidestepDirection =
+            EBattleSidestepDirection::None;
+        return;
+    }
+
+    EBattleSidestepDirection NewDirection =
+        EBattleSidestepDirection::None;
+
+    float MouseX = 0.0f;
+    float MouseY = 0.0f;
+
+    if (IsValid(PlayerController) &&
+        PlayerController->GetMousePosition(MouseX, MouseY))
+    {
+        const FVector2D MousePosition(MouseX, MouseY);
+
+        const auto GetNearestDistanceSquared =
+            [&](const TArray<FVector>& Centers) -> float
+        {
+            float BestDistance = TNumericLimits<float>::Max();
+
+            for (const FVector& Center : Centers)
+            {
+                FVector2D ScreenPosition;
+
+                if (!PlayerController->ProjectWorldLocationToScreen(
+                    Center, ScreenPosition))
+                {
+                    continue;
+                }
+
+                BestDistance = FMath::Min(
+                    BestDistance,
+                    FVector2D::DistSquared(
+                        MousePosition, ScreenPosition)
+                );
+            }
+
+            return BestDistance;
+        };
+
+        const float LeftDistance =
+            GetNearestDistanceSquared(
+                LeftSidestepPreviewCenters);
+
+        const float RightDistance =
+            GetNearestDistanceSquared(
+                RightSidestepPreviewCenters);
+
+        constexpr float HoverRadiusPx = 70.0f;
+        constexpr float MinDifferencePx = 10.0f;
+
+        if (FMath::Min(LeftDistance, RightDistance) <=
+            FMath::Square(HoverRadiusPx))
+        {
+            const float Difference = FMath::Abs(
+                FMath::Sqrt(LeftDistance) -
+                FMath::Sqrt(RightDistance)
+            );
+
+            if (Difference >= MinDifferencePx)
+            {
+                NewDirection = LeftDistance < RightDistance
+                    ? EBattleSidestepDirection::Left
+                    : EBattleSidestepDirection::Right;
+            }
+        }
+    }
+
+    // 마우스가 가리키는 방향이 바뀐 경우에만 갱신
+    if (HoveredSidestepDirection != NewDirection)
+    {
+        HoveredSidestepDirection = NewDirection;
+
+        RefreshTargetingPresentation(
+            PlayerTargetingSession.Get()
+        );
+    }
 }
 
 bool ABattleTargetingManager::RequestUndoOrCancelPlayerTargeting()
@@ -448,6 +1050,13 @@ bool ABattleTargetingManager::RequestUpdatePlayerTargeting(const FHitResult& Hit
     if (!CanProcessPlayerTargetingInput())
     {
         return false;
+    }
+    // Sidestep Hover는 별도 함수에서 처리한다.
+    if (IsValid(PlayerTargetingCard.Get()) &&
+        PlayerTargetingCard->LinearTargeting.TargetingType ==
+            EBattleTargetingType::Sidestep)
+    {
+        return true;
     }
 
     if (!bHasHitResult)
@@ -495,6 +1104,19 @@ bool ABattleTargetingManager::UndoPlayerCardTargetingStep()
 
 void ABattleTargetingManager::CancelPlayerTargeting()
 {
+    
+    if (IsValid(SidestepPreviewActor))
+    {
+        SidestepPreviewActor->ClearPreview();
+    }
+    
+    if (IsValid(SidestepRightPreviewActor))
+    {
+        SidestepRightPreviewActor->ClearPreview();
+    }
+    LeftSidestepPreviewCenters.Reset();
+    RightSidestepPreviewCenters.Reset();
+    
     PlayerTargetingSession = nullptr;
     TargetingPresentationController->ClearCurrentStepPreview();
 
@@ -676,7 +1298,8 @@ bool ABattleTargetingManager::RequestEnemyPanicTargeting(UMuksiBattleCardDataAss
             EnemyTargetingActor,
             GridManager,
             EnemyTargetingWorldType,
-            PanicCard->TargetingData))
+            PanicCard->TargetingData,
+            PanicCard->LinearTargeting))
     {
         EnemyTargetingSession = nullptr;
         return false;
@@ -976,7 +1599,7 @@ bool ABattleTargetingManager::CompleteEnemyTargeting(const FEnemySkillSelectResu
 
     TargetingPresentationController->ClearStepPreviews();
     EnemyTargetingSession = NewObject<UBattleTargetingSession>(this);
-    if (!EnemyTargetingSession || !EnemyTargetingSession->StartSession(EnemyTargetingActor,RuntimeGridManager, EnemyTargetingWorldType,SelectedSkill->TargetingData))
+    if (!EnemyTargetingSession || !EnemyTargetingSession->StartSession(EnemyTargetingActor,RuntimeGridManager, EnemyTargetingWorldType,SelectedSkill->TargetingData, SelectedSkill->LinearTargeting))
     {
         EnemyTargetingSession = nullptr;
         return false;
@@ -1097,6 +1720,71 @@ void ABattleTargetingManager::StartCardRevealPresentation(int32 ExchangeIndex)
         PresentCardReveal(PlayerTargetingSession);
     if (EnemyAction && EnemyTargetingSession && EnemyTargetingSession->IsCompleted())
         PresentCardReveal(EnemyTargetingSession);
+    
+    // ==========================================
+    // 1차원 Stationary 범위 Preview
+    // ==========================================
+    ABattleGridManager* GridManager =
+        BattleManager->GetBattleGridManager();
+
+    if (IsValid(GridManager) &&
+        GridManager->GetGridHeight() == 1)
+    {
+        TArray<FHexOffsetCoord> HighlightCoords;
+
+        // Stationary Session의 범위 수집
+        auto AppendStationaryRange =
+            [&HighlightCoords](
+                const UBattleTargetingSession* Session)
+            {
+                if (!IsValid(Session) ||
+                    !Session->IsCompleted() ||
+                    Session->GetLinearTargetingData().ActionMode !=
+                        ELinearTargetActionMode::Stationary)
+                {
+                    return;
+                }
+
+                const TArray<FTargetingStepResult>& Steps =
+                    Session->GetConfirmedSteps();
+
+                for (const FTargetingStepResult& Step : Steps)
+                {
+                    // Front / Back / Both 그룹 모두 포함
+                    for (const FTargetingGroup& Group : Step.Groups)
+                    {
+                        for (const FHexOffsetCoord& Coord :
+                             Group.PathCoords)
+                        {
+                            HighlightCoords.AddUnique(Coord);
+                        }
+                    }
+                }
+            };
+
+        // 플레이어와 적의 Stationary 범위 수집
+        if (PlayerAction)
+        {
+            AppendStationaryRange(
+                PlayerTargetingSession.Get()
+            );
+        }
+
+        if (EnemyAction)
+        {
+            AppendStationaryRange(
+                EnemyTargetingSession.Get()
+            );
+        }
+
+        // 수집된 범위를 그리드에 표시
+        if (!HighlightCoords.IsEmpty())
+        {
+            GridManager->SetTargetIndicators(
+                HighlightCoords
+            );
+        }
+    }
 
     if (!PlayerAction && !EnemyAction)
     {

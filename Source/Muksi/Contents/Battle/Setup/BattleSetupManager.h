@@ -69,6 +69,14 @@ private:
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Battle|Setup|Character", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UMuksiCharacterDataAsset> PlayerCharacterDataAsset = nullptr;
+    
+    // ReadyStart에서 확정한 플레이어 전투 초기 데이터
+    UPROPERTY(Transient)
+    FBattleCharacterInitData PreparedPlayerInitData;
+    // 초기 데이터 준비 여부
+    bool bHasPreparedPlayerInitData = false;
+    // 월드에서 전달받은 초기 데이터 사용 여부
+    bool bUsedWorldPlayerInitData = false;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Battle|Setup|Character", meta = (AllowPrivateAccess = "true"))
     TObjectPtr<UMuksiCharacterDataAsset> EnemyCharacterDataAsset = nullptr;

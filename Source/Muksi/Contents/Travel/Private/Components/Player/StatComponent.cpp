@@ -40,6 +40,9 @@ void UStatComponent::InitializeStat()
 	// 스킬 및 패시브
 	BaseSkillDataAssets = StatDataAsset->BaseSkillDataAssets;
 	BasePassives = StatDataAsset->BasePassives;
+	
+	BaseWeaponMasteryStat = FWeaponMasteryStat{};
+	WeaponMasteryStat = FWeaponMasteryStat{};
 
 	// Curve 기반 능력치 계산
 	RecalculateStats();
@@ -100,6 +103,34 @@ void UStatComponent::RecalculateStats()
 			EquipmentComponent->GetTotalEquipmentStatModifier(EquipmentModifier);
 		}
 	}
+	
+	// ============================
+	// WeaponMasteryStat
+	// ============================
+
+	WeaponMasteryStat.SwordMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.SwordMastery
+		+ EquipmentModifier.SwordMastery
+	);
+
+	WeaponMasteryStat.SpearMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.SpearMastery
+		+ EquipmentModifier.SpearMastery
+	);
+	
+	WeaponMasteryStat.FistMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.FistMastery
+		+ EquipmentModifier.FistMastery
+	);
+
+	WeaponMasteryStat.BluntMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.BluntMastery
+		+ EquipmentModifier.BluntMastery
+	);
 	
 	// ============================
 	// Curve 계산 함수
@@ -168,40 +199,7 @@ void UStatComponent::RecalculateStats()
 	ResourceStat.MaxInternalEnergy = FMath::Max(0.f, ResourceStat.MaxInternalEnergy);
 	ClampResources();
 	
-	/*const FResourceStat InitialResourceStat = StatDataAsset->InitialResourceStat;
-	const FCombatStat BaseCombatStat = StatDataAsset->BaseCombatStat;
-	const FTravelStat BaseTravelStat = StatDataAsset->BaseTravelStat;
-
-	FMuksiItemStatModifier EquipmentModifier;
-	if (const AActor* Owner = GetOwner())
-	{
-		if (const UEquipmentComponent* EquipmentComponent = Owner->FindComponentByClass<UEquipmentComponent>())
-		{
-			EquipmentComponent->GetTotalEquipmentStatModifier(EquipmentModifier);
-		}
-	}
-
-	const int32 EffectiveLightnessSkill = BaseStat.LightnessSkill + EquipmentModifier.LightnessSkill;
-	const int32 EffectiveInternalEnergy = BaseStat.InternalEnergy + EquipmentModifier.InternalEnergy;
-	const int32 EffectiveVitality = BaseStat.Vitality + EquipmentModifier.Vitality;
-	const int32 EffectiveSense = SpecialStat.Sense + EquipmentModifier.Sense;
-
-	ResourceStat.MaxHP = InitialResourceStat.MaxHP + EffectiveVitality * 10.f + EquipmentModifier.MaxHP;
-	ResourceStat.MaxInternalEnergy = InitialResourceStat.MaxInternalEnergy + EffectiveInternalEnergy * 8.f + EquipmentModifier.MaxInternalEnergy;
-	ResourceStat.InternalEnergyRegenPerTurn = InitialResourceStat.InternalEnergyRegenPerTurn + EffectiveInternalEnergy * 0.2f;
-	ResourceStat.MaxStamina = InitialResourceStat.MaxStamina + EffectiveLightnessSkill * 5.f + EquipmentModifier.MaxStamina;
-
-	CombatStat.AttackPower = BaseCombatStat.AttackPower + EquipmentModifier.AttackPower;
-	CombatStat.DefensePower = BaseCombatStat.DefensePower + EffectiveVitality * 1.f + EquipmentModifier.DefensePower;
-	CombatStat.HitRate = BaseCombatStat.HitRate + EquipmentModifier.HitRate;
-	CombatStat.CriticalRate = BaseCombatStat.CriticalRate + EquipmentModifier.CriticalRate;
-	CombatStat.MoveSpeed = BaseCombatStat.MoveSpeed + EffectiveLightnessSkill * 2.f + EquipmentModifier.MoveSpeed;
-
-	TravelStat.TravelMoveSpeed = BaseTravelStat.TravelMoveSpeed + EffectiveLightnessSkill * 2.f + EquipmentModifier.TravelMoveSpeed;
-	TravelStat.FateEncounterChance = BaseTravelStat.FateEncounterChance + EffectiveSense * 0.001f + EquipmentModifier.FateEncounterChance;
-	TravelStat.FateGradeBonus = BaseTravelStat.FateGradeBonus + EffectiveSense * 0.001f + EquipmentModifier.FateGradeBonus;
-
-	ClampResources();*/
+	
 }
 
 void UStatComponent::RefreshStats()
@@ -218,6 +216,19 @@ void UStatComponent::SaveStat(UMuksiSaveGame* SaveGame)
 void UStatComponent::LoadStat(const UMuksiSaveGame* SaveGame)
 {
 	
+}
+
+void UStatComponent::AddBluntMastery(int32 Value)
+{
+	if (Value == 0)
+		return;
+
+	BaseWeaponMasteryStat.BluntMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.BluntMastery + Value
+	);
+
+	RefreshStats();
 }
 
 void UStatComponent::ClampResources()
@@ -359,41 +370,39 @@ void UStatComponent::AddSwordMastery(int32 Value)
 		return;
 	}
 
-	WeaponMasteryStat.SwordMastery += Value;
-	BroadcastStatChanged();
+	BaseWeaponMasteryStat.SwordMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.SwordMastery + Value
+	);
+
+	RefreshStats();
 }
 
 void UStatComponent::AddSpearMastery(int32 Value)
 {
 	if (Value == 0)
-	{
 		return;
-	}
 
-	WeaponMasteryStat.SpearMastery += Value;
-	BroadcastStatChanged();
+	BaseWeaponMasteryStat.SpearMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.SpearMastery + Value
+	);
+
+	RefreshStats();
 }
 
-void UStatComponent::AddHiddenWeaponMastery(int32 Value)
-{
-	if (Value == 0)
-	{
-		return;
-	}
-
-	WeaponMasteryStat.HiddenWeaponMastery += Value;
-	BroadcastStatChanged();
-}
 
 void UStatComponent::AddFistMastery(int32 Value)
 {
 	if (Value == 0)
-	{
 		return;
-	}
 
-	WeaponMasteryStat.FistMastery += Value;
-	BroadcastStatChanged();
+	BaseWeaponMasteryStat.FistMastery = FMath::Max(
+		0,
+		BaseWeaponMasteryStat.FistMastery + Value
+	);
+
+	RefreshStats();
 }
 
 

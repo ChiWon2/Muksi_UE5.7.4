@@ -14,11 +14,11 @@
 #include "Muksi/Contents/Battle/Simulation/BattleSimulationManager.h"
 #include "Muksi/Contents/Battle/StatusEffect/MuksiStatusEffectRegistry.h"
 #include "Muksi/Contents/Battle/Camera/BattleCameraManager.h"
-#include "Muksi/Contents/Battle/StatusEffect/StatusEffectRegistryDataAsset.h"
 #include "Muksi/Contents/Battle/Targeting/BattleTargetingManager.h"
 #include "Muksi/Widgets/Battle/Hand/Card/BattleCardManager.h"
 #include "Muksi/Contents/Battle/Encounter/BattleEncounterSubsystem.h"
 #include "Kismet/GameplayStatics.h"
+#include "Subsystems/MuksiStatusEffectDataSubsystem.h"
 
 ABattleManager::ABattleManager()
 {
@@ -42,11 +42,14 @@ void ABattleManager::BeginPlay()
     
     BattleCardManager = NewObject<UBattleCardManager>(this);
 
-    StatusEffectRegistry = NewObject<UMuksiStatusEffectRegistry>(this);
-    if (!StatusEffectRegistry || !StatusEffectRegistry->Initialize(StatusEffectRegistryDataAsset))
+    UMuksiStatusEffectDataSubsystem* DataSubsystem = UMuksiStatusEffectDataSubsystem::Get(this);
+
+    StatusEffectRegistry = DataSubsystem ? DataSubsystem->GetRegistry() : nullptr;
+
+    if (!StatusEffectRegistry)
     {
-        UE_LOG(LogTemp, Error, TEXT("[BattleManager] Failed to initialize StatusEffectRegistry."));
-        StatusEffectRegistry = nullptr;
+        UE_LOG(LogTemp, Error,
+            TEXT("[BattleManager] StatusEffectRegistry is unavailable."));
     }
 
     if (UMuksiWorldManagerSubsystem* ManagerSubsystem = UMuksiWorldManagerSubsystem::Get(this))

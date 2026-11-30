@@ -12,6 +12,13 @@ enum class EDamageDefensePolicy : uint8
 	IgnoreDefense
 };
 
+UENUM(BlueprintType)
+enum class EDamageCalculationMode : uint8
+{
+	Fixed,
+	WeaponAttack
+};
+
 USTRUCT(BlueprintType)
 struct FDamageExecutionData : public FBattleExecutionData
 {
@@ -38,6 +45,9 @@ struct FDamageExecutionData : public FBattleExecutionData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
 	FName FloatingTextStyleKey = TEXT("Damage");
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	EDamageCalculationMode CalculationMode = EDamageCalculationMode::Fixed;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
 	bool bTriggerStatusEffectReactions = true;
 };

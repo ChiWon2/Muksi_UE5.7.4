@@ -36,7 +36,7 @@ protected:
 	TObjectPtr<UTextBlock> SpearMasteryText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
-	TObjectPtr<UTextBlock> HiddenWeaponMasteryText;
+	TObjectPtr<UTextBlock> BluntMasteryText;
 
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> FistMasteryText;

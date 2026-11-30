@@ -9,6 +9,7 @@
 #include "Muksi/Contents/Battle/Targeting/CardData/TargetingCardData.h"
 #include "Muksi/Contents/Battle/Targeting/Context/TargetingStep.h"
 #include "Muksi/Contents/Battle/Targeting/Resolver/BattleTargetResolver.h"
+#include "Muksi/Contents/Battle/Targeting/Resolver/LinearTargetingResolver.h"
 
 bool UBattleActionExecutor::Initialize(ABattleGridManager* InGridManager, EBattleSimulationWorldType InGridWorldType)
 {
@@ -31,7 +32,7 @@ bool UBattleActionExecutor::ExecuteBattleAction(const FBattleAction& Action)
 	FTargetingResult TargetingResult;
 	if (!ResolveActionTargetingResult(Action, TargetingResult))
 		return false;
-
+	
 	CurrentAction = Action;
 	CurrentExecutionCard = ExecutionCard;
 	ActionTargetingResult = MoveTemp(TargetingResult);
@@ -79,6 +80,94 @@ void UBattleActionExecutor::Stop()
 bool UBattleActionExecutor::ResolveActionTargetingResult(const FBattleAction& Action, FTargetingResult& OutTargetingResult) const
 {
 	OutTargetingResult.Reset();
+
+	// 새로운 1차원 Targeting
+	if (IsValid(GridManager.Get()) &&
+	IsValid(Action.Attacker.Get()) &&
+	IsValid(Action.Card.Get()) &&
+	GridManager->GetGridHeight() == 1)
+	{
+		// ==========================================
+		// Sidestep Targeting
+		// ==========================================
+		if (Action.Card->LinearTargeting.TargetingType ==
+	EBattleTargetingType::Sidestep)
+		{
+			// 1. Targeting에서 확정한 방향 확인
+			const EBattleSidestepDirection Direction =
+				Action.TargetingIntent.SidestepDirection;
+
+			if (Direction == EBattleSidestepDirection::None)
+			{
+				UE_LOG(
+					LogTemp,
+					Warning,
+					TEXT("[Sidestep] Direction is not selected.")
+				);
+
+				return false;
+			}
+
+			// 2. 현재 Simulation World의 횡이동 계획 계산
+			FBattleSidestepPlan SidestepPlan;
+
+			if (!GridManager->TryBuildSidestepExecutionPlan(
+				GridWorldType,
+				Action.Attacker.Get(),
+				Direction,
+				SidestepPlan))
+			{
+				UE_LOG(
+					LogTemp,
+					Warning,
+					TEXT("[Sidestep] Failed to build execution plan. "
+						 "WorldType=%d"),
+					static_cast<int32>(GridWorldType)
+				);
+
+				return false;
+			}
+
+			// 3. 계산 결과 확인용 로그
+			UE_LOG(
+				LogTemp,
+				Display,
+				TEXT("[Sidestep] World=%d, Direction=%s, "
+					 "RequestedAngle=%.2f, ActualAngle=%.2f, "
+					 "Reached=%s"),
+				static_cast<int32>(GridWorldType),
+				Direction == EBattleSidestepDirection::Left
+					? TEXT("Left")
+					: TEXT("Right"),
+				SidestepPlan.RequestedAngleDegrees,
+				SidestepPlan.ActualAngleDegrees,
+				SidestepPlan.bReachedRequestedAngle
+					? TEXT("true")
+					: TEXT("false")
+			);
+
+			// 4. 계산한 Sidestep 실행 계획 저장
+			OutTargetingResult.SidestepPlan = SidestepPlan;
+			OutTargetingResult.bHasSidestepPlan = true;
+
+			// 실행 처리 연결 전까지 기존 Execution 진입 방지
+			return true;
+		}
+
+		// ==========================================
+		// 기존 Linear Targeting
+		// ==========================================
+		return FLinearTargetingResolver::ResolveTargetingResult(
+			Action.Attacker.Get(),
+			GridManager.Get(),
+			GridWorldType,
+			Action.Card->LinearTargeting,
+			Action.TargetingIntent,
+			OutTargetingResult
+		);
+	}
+
+	// 기존 헥사 Targeting 로직은 아래에 그대로 유지
 
 	const FTargetingCardData& TargetingData = Action.Card->TargetingData;
 	TArray<FTargetingStep> ResolvedSteps;

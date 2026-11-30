@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Muksi/Contents/Travel/Public/MuksiTypes/CharacterStatTypes.h"
+#include "Muksi/Public/MuksiTypes/MuksiWeaponTypes.h"
 #include "BattleStatComponent.generated.h"
 
 class ABattleCharacterBase;
@@ -34,9 +36,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Battle Stat")
 	float SelectTimeBonus = 0.0f;
 	
-	//스킬 선택 속도
+	//스킬 선택 속도 (플레이어는 안 쓰는 스탯)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Battle Stat")
 	FVector2D SelectSpeed = FVector2D(1.f, 1.f);
+	
+	// 무기 공격력 보정 스탯
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Battle Stat|Weapon")
+	FWeaponMasteryStat WeaponMastery;
 };
 
 //현재 HP의 변화를 감지해야 하는 UI/BattleManager 등등에서 감지하기 위한 델리게이트
@@ -170,6 +176,9 @@ public:
 		return CurrentStats.SelectTimeBonus;
 	}
 
+	UFUNCTION(BlueprintPure, Category = "Battle Stat|Weapon")
+	int32 GetWeaponMasteryBonus(EMuksiWeaponTypes WeaponType) const;
+	
 	// 버프·디버프에 따른 보정값 변경
 	void ModifySelectTimeBonus(float Delta);
 	

@@ -63,9 +63,6 @@ struct MUKSI_API FMuksiItemStatModifier
 	int32 SpearMastery = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Equipment Stat")
-	int32 HiddenWeaponMastery = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Equipment Stat")
 	int32 FistMastery = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Equipment Stat")
@@ -114,6 +111,10 @@ struct MUKSI_API FMuksiItemStatModifier
 	// 최종 화술 보정
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Item|Equipment Stat")
 	float NegotiationPower = 0.f;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite,
+	Category = "Item|Equipment Stat")
+	int32 BluntMastery = 0;
 };
 
 

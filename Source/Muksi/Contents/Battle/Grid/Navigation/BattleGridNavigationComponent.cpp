@@ -1,6 +1,7 @@
 #include "Muksi/Contents/Battle/Grid/Navigation/BattleGridNavigationComponent.h"
 
 #include "Algo/Reverse.h"
+#include "Muksi/Contents/Battle/Character/BattleCharacterBase.h"
 #include "Muksi/Contents/Battle/Grid/BattleGridManager.h"
 
 UBattleGridNavigationComponent::UBattleGridNavigationComponent()
@@ -230,6 +231,256 @@ bool UBattleGridNavigationComponent::FindGroundPath(EBattleSimulationWorldType W
 	UE_LOG(LogTemp, Log, TEXT("[BattleGridNavigationComponent] A* path not found. Start=(%d, %d) Destination=(%d, %d)"), StartCoord.X, StartCoord.Y, DestinationCoord.X, DestinationCoord.Y);
 
 	return false;
+}
+
+bool UBattleGridNavigationComponent::FindLinearPassThroughPath(EBattleSimulationWorldType WorldType,
+	const FHexOffsetCoord& StartCoord, const FHexOffsetCoord& DestinationCoord, TArray<FHexOffsetCoord>& OutPath) const
+{
+	OutPath.Reset();
+
+	if (!IsValid(GridManager) ||
+		GridManager->GetGridHeight() != 1 ||
+		!GridManager->IsValidCoord(StartCoord) ||
+		!GridManager->IsValidCoord(DestinationCoord) ||
+		StartCoord.Y != DestinationCoord.Y)
+	{
+		return false;
+	}
+
+	if (StartCoord == DestinationCoord)
+	{
+		return true;
+	}
+
+	const int32 StepX = DestinationCoord.X > StartCoord.X ? 1 : -1;
+
+	const int32 Distance = FMath::Abs(DestinationCoord.X - StartCoord.X);
+
+	TArray<FHexOffsetCoord> NewPath;
+	NewPath.Reserve(Distance);
+
+	for (int32 Step = 1; Step <= Distance; ++Step)
+	{
+		const FHexOffsetCoord CurrentCoord(
+			StartCoord.X + StepX * Step,
+			StartCoord.Y
+		);
+
+		const FBattleGridCell* Cell =
+			GridManager->GetCellByCoord(
+				WorldType,
+				CurrentCoord
+			);
+		
+		if (!Cell)
+		{
+			return false;
+		}
+
+		const bool bIsDestination = CurrentCoord == DestinationCoord;
+
+		if (Cell->bOccupied)
+		{
+			// 목적지는 다른 캐릭터와 공유할 수 없음
+			if (bIsDestination)
+			{
+				return false;
+			}
+
+			// 중간에 있는 캐릭터만 통과 허용
+			const ABattleCharacterBase* OtherCharacter =
+				Cast<ABattleCharacterBase>(
+					Cell->OccupyingActor.Get()
+				);
+
+			if (!IsValid(OtherCharacter))
+			{
+				return false;
+			}
+		}
+
+		NewPath.Add(CurrentCoord);
+	}
+
+	OutPath = MoveTemp(NewPath);
+
+	return true;
+}
+
+bool UBattleGridNavigationComponent::FindLinearGrabAndCarryPlan(
+    EBattleSimulationWorldType WorldType,
+    const FHexOffsetCoord& StartCoord,
+    const FHexOffsetCoord& DestinationCoord,
+    const ABattleCharacterBase* MovingCharacter,
+    TArray<FHexOffsetCoord>& OutPath,
+    FHexOffsetCoord& OutMovingDestination,
+    ABattleCharacterBase*& OutGrabbedCharacter,
+    FHexOffsetCoord& OutGrabbedDestination
+) const
+{
+    OutPath.Reset();
+    OutMovingDestination = FHexOffsetCoord::Invalid();
+    OutGrabbedCharacter = nullptr;
+    OutGrabbedDestination = FHexOffsetCoord::Invalid();
+
+    if (!IsValid(GridManager) ||
+        !IsValid(MovingCharacter) ||
+        GridManager->GetGridHeight() != 1 ||
+        !GridManager->IsValidCoord(StartCoord) ||
+        !GridManager->IsValidCoord(DestinationCoord) ||
+        StartCoord.Y != DestinationCoord.Y ||
+        StartCoord == DestinationCoord)
+    {
+        return false;
+    }
+
+    const FBattleGridCell* StartCell = GridManager->GetCellByCoord(WorldType, StartCoord);
+
+    if (!StartCell ||
+        StartCell->OccupyingActor.Get() != MovingCharacter)
+    {
+        return false;
+    }
+
+    const int32 StepX =
+        DestinationCoord.X > StartCoord.X ? 1 : -1;
+
+    const int32 Distance =
+        FMath::Abs(DestinationCoord.X - StartCoord.X);
+
+    TArray<FHexOffsetCoord> NewPath;
+    NewPath.Reserve(Distance);
+
+    ABattleCharacterBase* GrabbedCharacter = nullptr;
+
+    // 선택 지점까지 탐색하면서 처음 만난 캐릭터 확인
+    for (int32 Step = 1; Step <= Distance; ++Step)
+    {
+        const FHexOffsetCoord CurrentCoord(
+            StartCoord.X + StepX * Step,
+            StartCoord.Y
+        );
+
+        const FBattleGridCell* Cell =
+            GridManager->GetCellByCoord(WorldType, CurrentCoord);
+
+        if (!Cell)
+        {
+            return false;
+        }
+
+        if (Cell->bOccupied)
+        {
+            ABattleCharacterBase* OtherCharacter =
+                Cast<ABattleCharacterBase>(
+                    Cell->OccupyingActor.Get()
+                );
+
+            // 1대1 전투 기준으로 한 캐릭터만 붙잡는다
+            if (!IsValid(OtherCharacter) ||
+                OtherCharacter == MovingCharacter ||
+                GrabbedCharacter != nullptr)
+            {
+                return false;
+            }
+
+            GrabbedCharacter = OtherCharacter;
+        }
+
+        NewPath.Add(CurrentCoord);
+    }
+
+    // 상대를 만나지 않았다면 일반 이동
+    if (!GrabbedCharacter)
+    {
+        OutMovingDestination = DestinationCoord;
+        OutPath = MoveTemp(NewPath);
+        return true;
+    }
+
+    // 원래는 선택 지점보다 한 칸 앞에 상대를 배치
+    const FHexOffsetCoord NextCoord(
+        DestinationCoord.X + StepX,
+        DestinationCoord.Y
+    );
+
+    const bool bReachedArenaBoundary =
+        !GridManager->IsValidCoord(NextCoord);
+
+    FHexOffsetCoord MovingDestination = DestinationCoord;
+    FHexOffsetCoord GrabbedDestination = NextCoord;
+
+    if (bReachedArenaBoundary)
+    {
+        // 선택 지점이 경기장 끝이라면
+        // 상대는 선택 지점, 자신은 한 칸 앞에서 정지
+        MovingDestination = FHexOffsetCoord(
+            DestinationCoord.X - StepX,
+            DestinationCoord.Y
+        );
+
+        GrabbedDestination = DestinationCoord;
+    }
+
+    if (!GridManager->IsValidCoord(MovingDestination) ||
+        !GridManager->IsValidCoord(GrabbedDestination) ||
+        MovingDestination == StartCoord ||
+        MovingDestination == GrabbedDestination)
+    {
+        return false;
+    }
+
+    const FBattleGridCell* MovingDestinationCell =
+        GridManager->GetCellByCoord(
+            WorldType, MovingDestination);
+
+    const FBattleGridCell* GrabbedDestinationCell =
+        GridManager->GetCellByCoord(
+            WorldType, GrabbedDestination);
+
+    if (!MovingDestinationCell ||
+        !GrabbedDestinationCell)
+    {
+        return false;
+    }
+
+    // 이동자의 목적지는 비어 있거나
+    // 붙잡힌 캐릭터가 현재 점유한 칸이어야 한다.
+    if (MovingDestinationCell->bOccupied &&
+        MovingDestinationCell->OccupyingActor.Get() !=
+            GrabbedCharacter)
+    {
+        return false;
+    }
+
+	// 상대가 이미 최종 목적지에 있는 경우는 허용
+	if (GrabbedDestinationCell->bOccupied &&
+		!(GrabbedDestination ==
+			  GrabbedCharacter->GetCharacterCoord() &&
+		  GrabbedDestinationCell->OccupyingActor.Get() ==
+			  GrabbedCharacter))
+	{
+		return false;
+	}
+
+    // 경기장 끝에서는 이동자가 마지막 칸에 들어가지 않는다.
+    if (bReachedArenaBoundary)
+    {
+        NewPath.Pop();
+    }
+
+    if (NewPath.IsEmpty() ||
+        NewPath.Last() != MovingDestination)
+    {
+        return false;
+    }
+
+    OutPath = MoveTemp(NewPath);
+    OutMovingDestination = MovingDestination;
+    OutGrabbedCharacter = GrabbedCharacter;
+    OutGrabbedDestination = GrabbedDestination;
+
+    return true;
 }
 
 bool UBattleGridNavigationComponent::FindLowestScoreCoord(const TArray<FHexOffsetCoord>& OpenSet, const TMap<FHexOffsetCoord, float>& FScore, FHexOffsetCoord& OutCoord) const

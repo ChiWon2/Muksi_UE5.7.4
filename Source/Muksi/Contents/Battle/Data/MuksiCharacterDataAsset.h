@@ -75,6 +75,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character|Stat")
 	int32 MaxSkillCost = 10;
 	
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character|Stat")
+	FWeaponMasteryStat WeaponMasteryStat;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Character")
 	FText FactionName;

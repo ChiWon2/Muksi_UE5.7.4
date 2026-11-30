@@ -3,13 +3,11 @@
 
 #include "Muksi/Widgets/Battle/StatPanel/CardInfo/EffectRichTextBlock.h"
 
-#include "Muksi/Contents/Battle/BattleManager.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
-#include "Muksi/Contents/MuksiWorldManagerSubsystem.h"
-#include "Muksi/Contents/Battle/StatusEffect/MuksiStatusEffectRegistry.h"
 #include "Muksi/Contents/Battle/StatusEffect/StatusEffectDefinitionDataAsset.h"
 #include "Muksi/Widgets/Battle/Popup/EffectDescriptionPopup.h"
+#include "Subsystems/MuksiStatusEffectDataSubsystem.h"
 
 
 void UEffectRichTextBlock::ShowEffectDescriptionByHover(FName EffectID, const FEffectKeywordStyle& EffectStyle)
@@ -66,28 +64,14 @@ void UEffectRichTextBlock::ReleaseSlateResources(bool bReleaseChildren)
 
 UStatusEffectDefinitionDataAsset* UEffectRichTextBlock::FindStatusEffectDefinition(FName EffectID) const
 {
-	UMuksiWorldManagerSubsystem* ManagerSubsystem = UMuksiWorldManagerSubsystem::Get(this);
+	UMuksiStatusEffectDataSubsystem* DataSubsystem = UMuksiStatusEffectDataSubsystem::Get(this);
 
-	if (!ManagerSubsystem)
+	if (!DataSubsystem)
 	{
 		return nullptr;
 	}
 
-	ABattleManager* BattleManager = ManagerSubsystem->GetManager<ABattleManager>();
-
-	if (!BattleManager)
-	{
-		return nullptr;
-	}
-
-	UMuksiStatusEffectRegistry* Registry = BattleManager->GetStatusEffectRegistry();
-
-	if (!Registry)
-	{
-		return nullptr;
-	}
-
-	return Registry->FindDefinition(EffectID);
+	return DataSubsystem->FindDefinition(EffectID);
 }
 
 void UEffectRichTextBlock::EnsureEffectDescriptionPopup()

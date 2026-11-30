@@ -22,6 +22,8 @@ FBattleCharacterInitData UMuksiCharacterDataAsset::MakeBattleInitData()
 	InitData.Stats.Attack = AttackValue;
 	InitData.Stats.Defense = DefenseValue;
 	InitData.Stats.Speed = CharacterSpeed;
+	
+	InitData.Stats.WeaponMastery = WeaponMasteryStat;
 
 	// 기존 반환 순서와 동일하게 X=최소, Y=최대.
 	InitData.Stats.SelectSpeed = FVector2D(

@@ -31,7 +31,7 @@ protected:
 	TObjectPtr<UButton> AddSpearMasteryButton;
 
 	UPROPERTY(meta = (BindWidget))
-	TObjectPtr<UButton> AddHiddenWeaponMasteryButton;
+	TObjectPtr<UButton> AddBluntMasteryButton;
 
 	UPROPERTY(meta = (BindWidget))
 	TObjectPtr<UButton> AddFistMasteryButton;
@@ -59,9 +59,9 @@ protected:
 
 	UFUNCTION()
 	void HandleAddSpearMasteryButtonClicked();
-
+	
 	UFUNCTION()
-	void HandleAddHiddenWeaponMasteryButtonClicked();
+	void HandleAddBluntWeaponMasteryButtonClicked();
 
 	UFUNCTION()
 	void HandleAddFistMasteryButtonClicked();

@@ -7,6 +7,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Muksi/Widgets/Battle/StatPanel/CardInfo/EffectKeywordButton.h"
 #include "Muksi/Widgets/Battle/StatPanel/CardInfo/EffectRichTextBlock.h"
+#include "Muksi/Contents/Battle/StatusEffect/StatusEffectDefinitionDataAsset.h"
+#include "Engine/Texture2D.h"
 
 
 FEffectRichTextDecorator::FEffectRichTextDecorator(
@@ -52,7 +54,7 @@ FEffectRichTextDecorator::CreateDecoratorWidget(
 	const FString EffectIdString = *EffectId;
 	const FName EffectName(*EffectId);
 
-	const FEffectKeywordStyle* KeywordStyle = nullptr;
+	/*const FEffectKeywordStyle* KeywordStyle = nullptr;
 	float IconScale = 1.0f;
 
 	if (const UEffectRichTextBlock* EffectRichTextBlock =
@@ -61,23 +63,81 @@ FEffectRichTextDecorator::CreateDecoratorWidget(
 		KeywordStyle = EffectRichTextBlock->KeywordStyles.Find(EffectName);
 		
 		IconScale = EffectRichTextBlock->GetEffectIconScale();
-	}
+	}*/
+	
+	const UEffectRichTextBlock* EffectRichTextBlock =
+	Cast<UEffectRichTextBlock>(OwnerRichTextBlock.Get());
 
-	TWeakObjectPtr<UEffectRichTextBlock> WeakEffectRichTextBlock =
-		Cast<UEffectRichTextBlock>(OwnerRichTextBlock.Get());
+	const FEffectKeywordStyle* KeywordStyle = nullptr;
+
+	float IconScale = 1.0f;
+
+	FEffectKeywordStyle ResolvedStyle;
+
+	bool bHasIcon = false;
+
+	if (EffectRichTextBlock)
+	{
+		IconScale = EffectRichTextBlock->GetEffectIconScale();
+
+		// 기존에 개별 지정한 스타일이 있으면 우선 사용
+		KeywordStyle =
+			EffectRichTextBlock->KeywordStyles.Find(EffectName);
+
+		if (KeywordStyle)
+		{
+			ResolvedStyle = *KeywordStyle;
+			bHasIcon = true;
+		}
+		else
+		{
+			// 공통 Registry에서 StatusEffect 검색
+			UStatusEffectDefinitionDataAsset* Definition =
+				EffectRichTextBlock->FindStatusEffectDefinition(
+					EffectName
+				);
+
+			if (Definition)
+			{
+				UTexture2D* IconTexture =
+					Definition->Icon.LoadSynchronous();
+
+				if (IconTexture)
+				{
+					ResolvedStyle.IconBrush.SetResourceObject(
+						IconTexture
+					);
+
+					ResolvedStyle.IconBrush.DrawAs =
+						ESlateBrushDrawType::Image;
+
+					// 공통 기본 아이콘 크기
+					ResolvedStyle.IconBrush.ImageSize =
+						FVector2D(32.0f, 32.0f);
+
+					bHasIcon = true;
+				}
+			}
+		}
+	}
 	
 
-	const FEffectKeywordStyle EffectStyleCopy =
+	TWeakObjectPtr<UEffectRichTextBlock> WeakEffectRichTextBlock = Cast<UEffectRichTextBlock>(OwnerRichTextBlock.Get());
+	
+
+	/*const FEffectKeywordStyle EffectStyleCopy =
 		KeywordStyle
 			? *KeywordStyle
-			: FEffectKeywordStyle();
+			: FEffectKeywordStyle();*/
+	
+	const FEffectKeywordStyle EffectStyleCopy = ResolvedStyle;
 
 	return SNew(SEffectKeywordButton)
 		.EffectId(EffectIdString)
 		.DisplayText(RunInfo.Content)
 		.IconBrush(
-			KeywordStyle
-				? &KeywordStyle->IconBrush
+			bHasIcon
+				? &EffectStyleCopy.IconBrush
 				: nullptr
 		)
 		.ButtonStyle(

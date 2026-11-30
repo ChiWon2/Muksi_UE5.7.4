@@ -16,8 +16,8 @@ namespace
 
 		Target.SwordMastery += Source.SwordMastery;
 		Target.SpearMastery += Source.SpearMastery;
-		Target.HiddenWeaponMastery += Source.HiddenWeaponMastery;
 		Target.FistMastery += Source.FistMastery;
+		Target.BluntMastery += Source.BluntMastery;
 
 		Target.Sense += Source.Sense;
 		Target.Negotiation += Source.Negotiation;
@@ -38,6 +38,7 @@ namespace
 		
 		Target.Power += Source.Power;
 		Target.NegotiationPower += Source.NegotiationPower;
+		
 	}
 }
 

@@ -12,6 +12,7 @@ class UStatusEffectDefinitionDataAsset;
 struct FBattleExecutionEntry;
 struct FBattleExecutionNotify;
 struct FStreamableHandle;
+struct FBattleCharacterInitData;
 class UTexture2D;
 class UPrimitiveComponent;
 
@@ -34,11 +35,13 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "Battle|Preload")
     bool DidPreparationTimeOut() const { return bPreparationTimedOut; }
-    bool LoadAssetsForBattle(const UMuksiCharacterDataAsset* PlayerCharacterData, const UMuksiCharacterDataAsset* EnemyCharacterData, TFunction<void(bool)> InCompletionCallback);
+    bool LoadAssetsForBattle(const UMuksiCharacterDataAsset* PlayerCharacterData, const UMuksiCharacterDataAsset* EnemyCharacterData
+        , const FBattleCharacterInitData& PlayerInitData, TFunction<void(bool)> InCompletionCallback);
     void ReleaseLoadedAssets();
 
 private:
     void CollectCharacterCardResources(const UMuksiCharacterDataAsset* CharacterData);
+    void CollectPlayerCardResources(const FBattleCharacterInitData& PlayerInitData);
     void CollectCardResources(const UMuksiBattleCardDataAsset* CardData, TSet<const UMuksiBattleCardDataAsset*>& VisitedCards);
     void CollectExecutionResources(const TArray<FBattleExecutionEntry>& ExecutionEntries, const TArray<FBattleExecutionNotify>& ExecutionNotifies, const FString& SourceReason);
     void BeginStatusEffectPreload();
@@ -70,7 +73,12 @@ private:
     UPROPERTY(Transient)
     TArray<TObjectPtr<UObject>> LoadedAssets;
 
+    // 캐릭터 공통 애니메이션 검색용
     TSet<FName> AnimKeys;
+    
+    // 스킬이 직접 참조하는 Montage의 에셋 경로
+    TArray<FSoftObjectPath> SkillMontagePaths;
+    
     TSet<FName> FXKeys;
     TSet<FName> StatusEffectIDs;
     TSet<FName> CameraKeys;

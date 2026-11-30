@@ -3,11 +3,13 @@
 #include "CoreMinimal.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
-
+#include "Muksi/Contents/Battle/Simulation/Data/BattleSimulationTypes.h"
 #include "Muksi/Contents/Battle/Targeting/Context/TargetingStep.h"
 
 #include "TargetSelection.generated.h"
 
+enum class EBattleSimulationWorldType : uint8;
+class ABattleCharacterBase;
 class ABattleGridManager;
 
 UCLASS(Abstract)
@@ -32,8 +34,28 @@ public:
     ) const;
 
     virtual const UScriptStruct* GetRuleDataStruct() const;
-
 	// 방향/조준 선택은 선택 좌표를 이동 목적지로 사용하지 않는다.
+	
+	virtual bool EvaluateCandidateWithContext(
+	ABattleGridManager* GridManager,
+	const ABattleCharacterBase* SourceCharacter,
+	EBattleSimulationWorldType WorldType,
+	const FHexOffsetCoord& OriginCoord,
+	const FHexOffsetCoord& CandidateCoord,
+	const FInstancedStruct& SelectionData,
+	FTargetingStep& OutStep
+) const;
+
+	virtual void CollectCandidateCoordsWithContext(
+		ABattleGridManager* GridManager,
+		const ABattleCharacterBase* SourceCharacter,
+		EBattleSimulationWorldType WorldType,
+		const FHexOffsetCoord& OriginCoord,
+		const FInstancedStruct& SelectionData,
+		TArray<FHexOffsetCoord>& OutCoords
+	) const;
+
+	
 
 protected:
 	bool IsRuleDataValid(const FInstancedStruct& SelectionData) const;

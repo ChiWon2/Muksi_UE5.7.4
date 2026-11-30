@@ -38,6 +38,11 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stat")
 	FBaseStat BaseStat;
 
+	// 캐릭터가 장비 없이 보유한 무기 스탯
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stat")
+	FWeaponMasteryStat BaseWeaponMasteryStat;
+
+	// 기본 스탯 + 장비 보정이 적용된 최종 무기 스탯
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Stat")
 	FWeaponMasteryStat WeaponMasteryStat;
 	
@@ -108,9 +113,6 @@ public:
 	void AddSpearMastery(int32 Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Stat|WeaponMastery")
-	void AddHiddenWeaponMastery(int32 Value);
-
-	UFUNCTION(BlueprintCallable, Category = "Stat|WeaponMastery")
 	void AddFistMastery(int32 Value);
 
 	UFUNCTION(BlueprintCallable, Category = "Stat|Special")
@@ -172,9 +174,6 @@ public:
 	int32 GetSpearMastery() const { return WeaponMasteryStat.SpearMastery; }
 
 	UFUNCTION(BlueprintPure, Category = "Stat|Getter")
-	int32 GetHiddenWeaponMastery() const { return WeaponMasteryStat.HiddenWeaponMastery; }
-
-	UFUNCTION(BlueprintPure, Category = "Stat|Getter")
 	int32 GetFistMastery() const { return WeaponMasteryStat.FistMastery; }
 	
 	UFUNCTION(BlueprintPure, Category = "Stat|Getter")
@@ -194,6 +193,20 @@ public:
 	
 	const TArray<UMuksiBattleCardDataAsset*>& GetBaseSkillDataAssets() const{ return BaseSkillDataAssets; }
 	const TArray<TSubclassOf<UCharacterPassive>>& GetBasePassives() const{ return BasePassives; }
+	
+	UFUNCTION(BlueprintCallable, Category = "Stat|WeaponMastery")
+	void AddBluntMastery(int32 Value);
+
+	UFUNCTION(BlueprintPure, Category = "Stat|Getter")
+	int32 GetBluntMastery() const
+	{
+		return WeaponMasteryStat.BluntMastery;
+	}
+
+	const FWeaponMasteryStat& GetWeaponMasteryStat() const
+	{
+		return WeaponMasteryStat;
+	}
 
 private:
 	void ClampResources();
