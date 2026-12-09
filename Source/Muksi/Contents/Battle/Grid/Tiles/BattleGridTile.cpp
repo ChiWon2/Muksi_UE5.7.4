@@ -75,6 +75,26 @@ FTransform ABattleGridTile::GetCharacterSpawnTransform() const
 	return GetActorTransform();
 }
 
+UMaterialInterface* ABattleGridTile::GetGridMeshMaterial() const
+{
+	if (!IsValid(MeshComponent))
+	{
+		return nullptr;
+	}
+
+	return MeshComponent->GetMaterial(0);
+}
+
+void ABattleGridTile::SetGridMeshMaterial(UMaterialInterface* InMaterial)
+{
+	if (!IsValid(MeshComponent))
+	{
+		return;
+	}
+
+	MeshComponent->SetMaterial(0, InMaterial);	
+}
+
 void ABattleGridTile::OnHoverBegin()
 {
 	

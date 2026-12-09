@@ -332,12 +332,51 @@ void ABattleSimulationManager::ExecuteExchangeEnd()
 
 void ABattleSimulationManager::ExecuteBattleActionSequenceStart()
 {
-	// DD marker는 simulation 결과 확인용 presentation이다.
-	// 실제 BattleAction 재생에 들어가기 전에 숨기고, prewarmed actor 자체는 재사용한다.
-	if (IsValid(PresentationController.Get()))
-		PresentationController->HideDDPresentation();
+	// Simulation에서 변경한 그리드 메시를
+	// 실제 전투 World의 상태로 복원한다.
+	constexpr EBattleSimulationWorldType ActualWorld =
+		EBattleSimulationWorldType::PlayerActualEnemyActual;
 
-	CompletePhaseExecution(EBattlePhase::BattleActionSequenceStart);
+	if (ABattleGridManager* GridManager = GetBattleGridManager())
+	{
+		if (!GridManager->ApplyWorldGridVisuals(ActualWorld))
+		{
+			UE_LOG(
+				LogTemp,
+				Error,
+				TEXT("[GridVisual] Failed to restore actual world visuals.")
+			);
+
+			// 복원 실패 시 다음 전투 단계로 진행하지 않는다.
+			return;
+		}
+
+		UE_LOG(
+			LogTemp,
+			Display,
+			TEXT("[GridVisual] Actual world visuals restored.")
+		);
+	}
+	else
+	{
+		UE_LOG(
+			LogTemp,
+			Error,
+			TEXT("[GridVisual] GridManager is invalid.")
+		);
+
+		return;
+	}
+
+	// 기존 DD Presentation 정리
+	if (IsValid(PresentationController.Get()))
+	{
+		PresentationController->HideDDPresentation();
+	}
+
+	CompletePhaseExecution(
+		EBattlePhase::BattleActionSequenceStart
+	);
 }
 
 void ABattleSimulationManager::NotifySimulationWorldExecutionStarted(UBattleSimulationWorldRuntime* WorldRuntime, const FBattleAction& Action, const FTargetingResult& TargetingResult)

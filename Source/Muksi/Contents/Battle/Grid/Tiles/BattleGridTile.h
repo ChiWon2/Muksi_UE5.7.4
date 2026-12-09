@@ -12,6 +12,7 @@
 class ABattleGridManager;
 class UStaticMeshComponent;
 class UArrowComponent;
+class UMaterialInterface;
 
 UCLASS()
 class MUKSI_API ABattleGridTile : public AActor, public ISelectGridInterface
@@ -40,6 +41,10 @@ public:
 	
 	UFUNCTION()
 	FTransform GetCharacterSpawnTransform() const;
+	
+	UMaterialInterface* GetGridMeshMaterial() const;
+
+	void SetGridMeshMaterial(UMaterialInterface* InMaterial);
 	
 	
 	UFUNCTION()

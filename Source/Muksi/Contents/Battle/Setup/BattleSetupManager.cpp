@@ -123,18 +123,98 @@ bool ABattleSetupManager::PrepareReadyData(UBattlePhaseTask* Task)
 
     if (!AssetPreloadManager || !IsValid(Task))
         return false;
+    
+    //------------------------------------------------------------------------------------------------------------------
+    // 이전에 준비한 데이터 초기화
+    PreparedPlayerInitData = FBattleCharacterInitData();
+    bHasPreparedPlayerInitData = false;
+    bUsedWorldPlayerInitData = false;
 
+    // 1. 캐릭터 DataAsset에서 기본 초기 데이터 생성
+    PreparedPlayerInitData =
+        PlayerCharacterDataAsset->MakeBattleInitData();
+
+    // 2. 월드에서 전달받은 데이터 확인
+    UBattleEncounterSubsystem* EncounterSubsystem =
+        UBattleEncounterSubsystem::Get(this);
+
+    if (IsValid(EncounterSubsystem))
+    {
+        FBattleCharacterInitData WorldInitData;
+
+        if (EncounterSubsystem->GetPlayerBattleInitData(WorldInitData))
+        {
+            bUsedWorldPlayerInitData = true;
+
+            // 월드 스탯 적용
+            if (WorldInitData.Stats.HP > 0.f)
+            {
+                PreparedPlayerInitData.Stats.HP =
+                    WorldInitData.Stats.HP;
+
+                PreparedPlayerInitData.Stats.Attack =
+                    WorldInitData.Stats.Attack;
+
+                PreparedPlayerInitData.Stats.Defense =
+                    WorldInitData.Stats.Defense;
+
+                PreparedPlayerInitData.Stats.WeaponMastery =
+                    WorldInitData.Stats.WeaponMastery;
+
+                PreparedPlayerInitData.CurrentHP = FMath::Clamp(
+                    WorldInitData.CurrentHP,
+                    0.f,
+                    PreparedPlayerInitData.Stats.HP
+                );
+            }
+
+            // 월드에서 장착한 스킬 목록 적용
+            if (!WorldInitData.Skills.IsEmpty())
+            {
+                PreparedPlayerInitData.Skills =
+                    WorldInitData.Skills;
+            }
+
+            // 월드 패시브 적용
+            if (!WorldInitData.PassiveClasses.IsEmpty())
+            {
+                PreparedPlayerInitData.PassiveClasses =
+                    WorldInitData.PassiveClasses;
+            }
+        }
+    }
+
+    // 3. 초기 데이터 준비 완료
+    bHasPreparedPlayerInitData = true;
+
+    UE_LOG(LogTemp, Log,
+        TEXT("[BattleSetup] Player InitData Prepared. Source=%s, Skills=%d, HP=%.1f/%.1f"),
+        bUsedWorldPlayerInitData ? TEXT("World") : TEXT("DataAsset"),
+        PreparedPlayerInitData.Skills.Num(),
+        PreparedPlayerInitData.CurrentHP,
+        PreparedPlayerInitData.Stats.HP);
+    //------------------------------------------------------------------------------------------------------------------
     TWeakObjectPtr<ABattleSetupManager> WeakThis(this);
     TWeakObjectPtr<UBattlePhaseTask> WeakTask(Task);
 
-    const bool bPreloadStarted = AssetPreloadManager->LoadAssetsForBattle(PlayerCharacterDataAsset, EnemyCharacterDataAsset, [WeakThis, WeakTask](bool bSuccess)
-    {
-        if (!bSuccess && WeakThis.IsValid())
-            UE_LOG(LogTemp, Error, TEXT("[BattleSetupManager] Failed to preload battle assets."));
+    const bool bPreloadStarted =
+    AssetPreloadManager->LoadAssetsForBattle(
+        PlayerCharacterDataAsset,
+        EnemyCharacterDataAsset,
+        PreparedPlayerInitData,
+        [WeakThis, WeakTask](bool bSuccess)
+        {
+            if (!bSuccess && WeakThis.IsValid())
+            {
+                UE_LOG(LogTemp, Error,
+                    TEXT("[BattleSetupManager] Failed to preload battle assets."));
+            }
 
-        if (WeakTask.IsValid())
-            WeakTask->Complete();
-    });
+            if (WeakTask.IsValid())
+            {
+                WeakTask->Complete();
+            }
+        });
 
     if (!bPreloadStarted)
     {
@@ -197,58 +277,26 @@ bool ABattleSetupManager::CreateBattleCharacters()
         return false;
     }
 
-    //Player Init Data 관련----------------------------------------------------------------------------------------------
-    //지금은 PlayerCharacterDataAsset에 의존해 PlayerInitData를 만들고 순차 적용방식이지만, 전부 변환 완료되면 빈 PlayerInitData를
-    //만들고 채워넣는 방식
-    FBattleCharacterInitData PlayerInitData = PlayerCharacterDataAsset->MakeBattleInitData();
-
-    // 월드에서 전달한 데이터 확인
-    UBattleEncounterSubsystem* EncounterSubsystem = UBattleEncounterSubsystem::Get(this);
-
-    bool bHasWorldInitData = false;
-
-    if (IsValid(EncounterSubsystem))
+    // ReadyStart에서 준비한 데이터가 있는지 확인
+    if (!bHasPreparedPlayerInitData)
     {
-        FBattleCharacterInitData WorldInitData;
+        UE_LOG(LogTemp, Error,
+            TEXT("[BattleSetupManager] PreparedPlayerInitData is unavailable."));
 
-        if (EncounterSubsystem->GetPlayerBattleInitData(WorldInitData))
-        {
-            if (WorldInitData.Stats.HP > 0.f)
-            {
-                // 월드 스탯 적용
-                PlayerInitData.Stats.HP = WorldInitData.Stats.HP;
-                PlayerInitData.Stats.Attack = WorldInitData.Stats.Attack;
-                PlayerInitData.Stats.Defense = WorldInitData.Stats.Defense;
-
-                PlayerInitData.CurrentHP = FMath::Clamp(
-                    WorldInitData.CurrentHP,
-                    0.f,
-                    PlayerInitData.Stats.HP
-                );
-
-                bHasWorldInitData = true;
-            }
-            
-            if (!WorldInitData.Skills.IsEmpty())
-            {
-                PlayerInitData.Skills = WorldInitData.Skills;
-            }
-            
-            if (!WorldInitData.PassiveClasses.IsEmpty())
-            {
-                PlayerInitData.PassiveClasses = WorldInitData.PassiveClasses;
-            }
-        }
-        
-        
+        return false;
     }
 
+    // 프리로드에서 사용한 데이터를 그대로 사용
+    const FBattleCharacterInitData& PlayerInitData =
+        PreparedPlayerInitData;
+
     UE_LOG(LogTemp, Log,
-        TEXT("[BattleSetup] InitData Source=%s, HP=%.1f/%.1f"),
-        bHasWorldInitData ? TEXT("World") : TEXT("DataAsset"),
+        TEXT("[BattleSetup] Create Player. Source=%s, Skills=%d, HP=%.1f/%.1f"),
+        bUsedWorldPlayerInitData ? TEXT("World") : TEXT("DataAsset"),
+        PlayerInitData.Skills.Num(),
         PlayerInitData.CurrentHP,
         PlayerInitData.Stats.HP);
-    //------------------------------------------------------------------------------------------------------------------
+    
     TSubclassOf<ABattleCharacterBase> PlayerClass = PlayerInitData.CharacterClass;
     
     TSubclassOf<ABattleCharacterBase> EnemyClass = EnemyCharacterDataAsset->BattleCharacterClass;
@@ -299,9 +347,14 @@ bool ABattleSetupManager::CreateBattleCharacters()
 
     RuntimeContext->SetBattleCharacters(PlayerCharacter, EnemyCharacter);
     
-    if (bHasWorldInitData && IsValid(EncounterSubsystem))
+    // 사용 완료한 월드 전투 초기 데이터 정리
+    if (bUsedWorldPlayerInitData)
     {
-        EncounterSubsystem->ClearPlayerBattleInitData();
+        if (UBattleEncounterSubsystem* EncounterSubsystem =
+            UBattleEncounterSubsystem::Get(this))
+        {
+            EncounterSubsystem->ClearPlayerBattleInitData();
+        }
     }
     return true;
 }

@@ -32,16 +32,27 @@ public class Muksi : ModuleRules
             "MovieScene",
             "MovieSceneTracks"
         });
-
+        
         PrivateDependencyModuleNames.AddRange(new string[]
         {
             "CinematicCamera",
             "RenderCore",
             "RHI",
-            "PCG"
+            "PCG",
             "Slate",
             "SlateCore"
         });
+        
+        if (Target.bBuildEditor)
+        {
+            PrivateDependencyModuleNames.AddRange(new string[]
+            {
+                "UnrealEd",
+                "BlueprintGraph",
+                "Kismet",
+                "KismetCompiler"
+            });
+        }
 
         // Landscape raster extraction and undo transactions are compiled only for editor targets.
         if (Target.bBuildEditor)

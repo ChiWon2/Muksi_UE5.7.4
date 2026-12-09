@@ -30,6 +30,13 @@ enum class EBattleExecutionTargetPolicy : uint8
 	Attacker
 };
 
+UENUM(BlueprintType)
+enum class ESkillExecutionTarget : uint8
+{
+	Self,
+	Target
+};
+
 USTRUCT(BlueprintType)
 struct FBattleExecutionData
 {

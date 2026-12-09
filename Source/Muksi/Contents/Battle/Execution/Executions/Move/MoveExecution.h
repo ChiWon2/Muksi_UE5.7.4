@@ -24,9 +24,12 @@ private:
 	void StartTeleportMovement();
 	void StartJumpMovement();
 	void StartGroundPathMovement();
+	bool CalculateNotifyMoveDuration(float& OutDuration) const;
 
 	bool ValidateDestination() const;
 	bool CommitGridMovement();
+	
+	bool ResolveStopBeforeDestination();
 
 	void HandleMovementFinished(bool bInterrupted);
 	void RestoreStartWorldLocation();
@@ -48,6 +51,22 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMuksiBattleAnimationComponent> AnimationComponent = nullptr;
+	
+	// GrabAndCarry 이동 계획이 생성되었는지
+	bool bHasGrabAndCarryPlan = false;
+
+	// GrabAndCarry에서 계산한 실제 이동 경로
+	TArray<FHexOffsetCoord> GrabAndCarryPath;
+
+	// 붙잡힌 캐릭터
+	UPROPERTY(Transient)
+	TObjectPtr<ABattleCharacterBase> GrabbedCharacter = nullptr;
+
+	// 붙잡힌 캐릭터의 기존 좌표
+	FHexOffsetCoord GrabbedStartCoord = FHexOffsetCoord::Invalid();
+
+	// 붙잡힌 캐릭터의 최종 좌표
+	FHexOffsetCoord GrabbedDestinationCoord = FHexOffsetCoord::Invalid();
 
 	FMoveExecutionData CachedMoveData;
 

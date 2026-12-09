@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Muksi/Contents/Battle/Hex/HexCubeCoord.h"
 #include "Muksi/Contents/Battle/Hex/HexOffsetCoord.h"
+#include "Muksi/Contents/Battle/Targeting/CardData/LinearTargetingData.h"
 #include "TargetingIntent.generated.h"
 
 UENUM(BlueprintType)
@@ -64,16 +65,23 @@ struct FTargetingIntent
 {
 	GENERATED_BODY()
 
+	// 기존 Targeting Step 데이터
 	UPROPERTY(BlueprintReadOnly, Category = "Targeting")
 	TArray<FTargetingStepIntent> Steps;
 
+	// Sidestep에서 선택한 횡이동 방향
+	UPROPERTY(BlueprintReadOnly, Category = "Targeting|Sidestep")
+	EBattleSidestepDirection SidestepDirection = EBattleSidestepDirection::None;
+
 	bool IsEmpty() const
 	{
-		return Steps.IsEmpty();
+		return Steps.IsEmpty() &&
+			SidestepDirection == EBattleSidestepDirection::None;
 	}
 
 	void Reset()
 	{
 		Steps.Empty();
+		SidestepDirection = EBattleSidestepDirection::None;
 	}
 };

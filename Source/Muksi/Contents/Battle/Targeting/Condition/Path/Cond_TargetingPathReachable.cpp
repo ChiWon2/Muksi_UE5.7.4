@@ -51,6 +51,71 @@ bool FCond_TargetingPathReachable::Evaluate(
     {
         return true;
     }
+    
+    // 1차원 그리드의 StopBefore 타겟팅 처리
+    if (Condition.bAllowStopBeforeCharacter &&
+        Context->GridManager->GetGridHeight() == 1 &&
+        Context->OriginCoord.Y == EvaluatedCoord.Y &&
+        Context->GridManager->IsValidCoord(EvaluatedCoord))
+    {
+        const int32 DeltaX =
+            EvaluatedCoord.X - Context->OriginCoord.X;
+
+        const int32 StepX = DeltaX > 0 ? 1 : -1;
+        const int32 Distance = FMath::Abs(DeltaX);
+
+        // 목적지 자체는 이동 가능한 지형이어야 함
+        const FBattleGridCell* GoalCell =
+            Context->GridManager->GetCellByCoord(
+                Context->GridWorldType,
+                EvaluatedCoord
+            );
+
+        if (!GoalCell || !GoalCell->bWalkable)
+        {
+            return false;
+        }
+
+        // 시작점 다음 칸부터 목적지 직전까지 확인
+        for (int32 Step = 1; Step < Distance; ++Step)
+        {
+            const FHexOffsetCoord CurrentCoord(
+                Context->OriginCoord.X + StepX * Step,
+                Context->OriginCoord.Y
+            );
+
+            const FBattleGridCell* Cell =
+                Context->GridManager->GetCellByCoord(
+                    Context->GridWorldType,
+                    CurrentCoord
+                );
+
+            if (!Cell || !Cell->bWalkable)
+            {
+                return false;
+            }
+
+            if (!Cell->bOccupied)
+            {
+                continue;
+            }
+
+            const ABattleCharacterBase* OtherCharacter =
+                Cast<ABattleCharacterBase>(
+                    Cell->OccupyingActor.Get()
+                );
+
+            // 처음 만난 점유자가 다른 캐릭터라면
+            // 해당 캐릭터 바로 앞에서 정지 가능
+            if (IsValid(OtherCharacter) &&
+                OtherCharacter != Context->SourceCharacter.Get())
+            {
+                return true;
+            }
+
+            return false;
+        }
+    }
 
     if (!Condition.bAllowOccupiedGoal)
     {

@@ -152,8 +152,12 @@ bool FBattleTargetResolver::TryResolveStepAtCoord(const FHexOffsetCoord& OriginC
 		return false;
 
 	const UTargetSelection* Selection = StepData.Selection.RuleClass->GetDefaultObject<UTargetSelection>();
-	if (!Selection || !Selection->EvaluateCandidate(GridManager, OriginCoord, CandidateCoord, StepData.Selection.RuleData, OutResolvedStep))
+	/*if (!Selection || !Selection->EvaluateCandidate(GridManager, OriginCoord, CandidateCoord, StepData.Selection.RuleData, OutResolvedStep))
+		return false;*/
+	
+	if (!Selection || !Selection->EvaluateCandidateWithContext(GridManager, Attacker, WorldType, OriginCoord, CandidateCoord, StepData.Selection.RuleData, OutResolvedStep))
 		return false;
+
 
 	FTargetingConditionRequest Request;
 	Request.SourceCharacter = Attacker;

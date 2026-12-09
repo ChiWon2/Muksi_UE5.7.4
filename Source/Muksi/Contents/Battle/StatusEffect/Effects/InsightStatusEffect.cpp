@@ -61,6 +61,7 @@ UInsightStatusEffect::UInsightStatusEffect()
 
 	FPlayMontageExecutionData OpponentAttackData;
 	OpponentAttackData.AnimKey = TEXT("Attack_1");
+	OpponentAttackData.bUseCharacterMontage = true;
 
 	OpponentAttackEntry.ExecutionData.InitializeAs<FPlayMontageExecutionData>(OpponentAttackData);
 	ModifyExecutionEntries.Add(MoveTemp(OpponentAttackEntry));
@@ -72,11 +73,14 @@ UInsightStatusEffect::UInsightStatusEffect()
 	FBattleExecutionEntry CounterAttackEntry;
 	CounterAttackEntry.ExecutionClass = UPlayMontageExecution::StaticClass();
 	CounterAttackEntry.ExecutionScope = EBattleExecutionScope::ActualBattleOnly;
-
+	
+	
 	FPlayMontageExecutionData CounterAttackData;
 	CounterAttackData.AnimKey = TEXT("Attack_2");
+	CounterAttackData.bUseCharacterMontage = true;
 
 	CounterAttackEntry.ExecutionData.InitializeAs<FPlayMontageExecutionData>(CounterAttackData);
+	
 	OpponentPreMainEffectNotify.ExecutionEntries.Add(MoveTemp(CounterAttackEntry));
 	ModifyExecutionNotifies.Add(MoveTemp(OpponentPreMainEffectNotify));
 

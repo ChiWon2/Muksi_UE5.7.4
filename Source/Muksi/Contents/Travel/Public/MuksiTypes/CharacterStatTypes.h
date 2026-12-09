@@ -79,10 +79,10 @@ struct MUKSI_API FWeaponMasteryStat
 	int32 SpearMastery = 0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
-	int32 HiddenWeaponMastery = 0;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	int32 FistMastery = 0;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	int32 BluntMastery = 0;
 };
 
 

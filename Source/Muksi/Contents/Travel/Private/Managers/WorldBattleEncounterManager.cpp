@@ -107,6 +107,8 @@ bool AWorldBattleEncounterManager::StartEncounter(FName EncounterID)
         InitData.Stats.HP
     );
     
+    // 무기 스탯 적용
+    InitData.Stats.WeaponMastery = WorldStat->GetWeaponMasteryStat();
     // 월드 캐릭터의 스킬과 패시브 적용
     InitData.Skills = WorldStat->GetBaseSkillDataAssets();
     InitData.PassiveClasses = WorldStat->GetBasePassives();

@@ -39,10 +39,10 @@ void UWidget_TrainingGrounds::NativeOnActivated()
 		AddSpearMasteryButton->OnClicked.AddDynamic(this, &UWidget_TrainingGrounds::HandleAddSpearMasteryButtonClicked);
 	}
 
-	if (AddHiddenWeaponMasteryButton)
+	if (AddBluntMasteryButton)
 	{
-		AddHiddenWeaponMasteryButton->OnClicked.RemoveAll(this);
-		AddHiddenWeaponMasteryButton->OnClicked.AddDynamic(this, &UWidget_TrainingGrounds::HandleAddHiddenWeaponMasteryButtonClicked);
+		AddBluntMasteryButton->OnClicked.RemoveAll(this);
+		AddBluntMasteryButton->OnClicked.AddDynamic(this, &UWidget_TrainingGrounds::HandleAddBluntWeaponMasteryButtonClicked);
 	}
 
 	if (AddFistMasteryButton)
@@ -143,12 +143,13 @@ void UWidget_TrainingGrounds::HandleAddSpearMasteryButtonClicked()
 	}
 }
 
-void UWidget_TrainingGrounds::HandleAddHiddenWeaponMasteryButtonClicked()
+
+void UWidget_TrainingGrounds::HandleAddBluntWeaponMasteryButtonClicked()
 {
 	if (UStatComponent* StatComponent = GetPlayerStatComponent())
 	{
-		StatComponent->AddHiddenWeaponMastery(1);
-		UE_LOG(LogTemp, Log, TEXT("[TrainingGrounds] HiddenWeaponMastery increased"));
+		StatComponent->AddBluntMastery(1);
+		UE_LOG(LogTemp, Log, TEXT("[TrainingGrounds] BluntMastery  increased"));
 	}
 }
 

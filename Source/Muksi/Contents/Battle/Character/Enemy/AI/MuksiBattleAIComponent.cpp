@@ -18,6 +18,7 @@
 #include "Muksi/Contents/Battle/Data/MuksiBattleCardType.h"
 #include "Muksi/Contents/Battle/Targeting/Session/BattleTargetingSession.h"
 #include "Muksi/Contents/Battle/Simulation/Data/BattleSimulationTypes.h"
+#include "Muksi/Contents/Battle/Targeting/Resolver/LinearTargetingResolver.h"
 
 namespace
 {
@@ -125,12 +126,52 @@ bool UMuksiBattleAIComponent::BuildCandidate(const FBattleSkillInstance& Instanc
         return false;
 
     UBattleTargetingSession* Session = NewObject<UBattleTargetingSession>(this);
-    if (!Session || !Session->StartSession(SelfCharacter, GridManager, DecisionWorld, Instance.SkillData->TargetingData))
+    if (!Session || !Session->StartSession(SelfCharacter, GridManager, DecisionWorld, Instance.SkillData->TargetingData, Instance.SkillData->LinearTargeting))
         return false;
 
     OutCandidate.Skill = Instance.SkillData;
     OutCandidate.InstanceId = Instance.InstanceId;
 
+    // 새로운 1차원 Stationary Targeting 처리
+    if (GridManager->GetGridHeight() == 1 &&
+        Instance.SkillData->LinearTargeting.ActionMode ==
+            ELinearTargetActionMode::Stationary)
+    {
+        // Stationary는 StartSession에서 자동 완료
+        if (!Session->IsCompleted())
+        {
+            return false;
+        }
+
+        const TArray<FTargetingStepResult>& ConfirmedSteps =
+            Session->GetConfirmedSteps();
+
+        if (ConfirmedSteps.Num() != 1)
+        {
+            return false;
+        }
+
+        const FTargetingStepResult& StepResult =
+            ConfirmedSteps[0];
+
+        // 상대가 스킬의 효과 범위에 포함되는지
+        OutCandidate.bCanAffectOpponent =
+            StepResult.GetAllAffectedCoords().Contains(
+                OpponentCharacter->GetCharacterCoord()
+            ) ||
+            StepResult.ContainsTarget(OpponentCharacter);
+
+        // 자신이 효과 범위에 포함되는지
+        OutCandidate.bCanAffectSelf =
+            StepResult.GetAllAffectedCoords().Contains(
+                SelfCharacter->GetCharacterCoord()
+            ) ||
+            StepResult.ContainsTarget(SelfCharacter);
+
+        return true;
+    }
+    
+    
     while (Session->IsSelecting())
     {
         FHexOffsetCoord OriginCoord;
@@ -305,6 +346,77 @@ bool UMuksiBattleAIComponent::GenerateTargetingCandidates()
         if (!Instance.SkillData)
             continue;
 
+        // ==========================================
+        // 새로운 1차원 Targeting
+        // ==========================================
+        if (GridManager->GetGridHeight() == 1)
+        {
+            const FLinearTargetingData& TargetingData =
+                Instance.SkillData->LinearTargeting;
+
+            // Stationary: 좌표 선택 없이 후보 하나 생성
+            if (TargetingData.ActionMode ==
+                ELinearTargetActionMode::Stationary)
+            {
+                FEnemyActionCandidate Candidate;
+
+                if (BuildCandidate(
+                    Instance,
+                    SelfCharacter->GetCharacterCoord(),
+                    Candidate))
+                {
+                    Candidates.Add(MoveTemp(Candidate));
+                }
+
+                continue;
+            }
+
+            // MoveToTarget: 선택 가능한 좌표마다 후보 생성
+            if (TargetingData.ActionMode ==
+                ELinearTargetActionMode::MoveToTarget)
+            {
+                const FHexOffsetCoord OriginCoord =
+                    SelfCharacter->GetCharacterCoord();
+
+                FHexOffsetCoord OpponentCoord;
+
+                if (!FLinearTargetingResolver::TryGetOpponentCoord(
+                    GridManager.Get(),
+                    SelfCharacter.Get(),
+                    DecisionWorld,
+                    OpponentCoord))
+                {
+                    continue;
+                }
+
+                TArray<FHexOffsetCoord> SelectableCoords;
+
+                if (!FLinearTargetingResolver::CollectRangeCoords(
+                    GridManager.Get(),
+                    TargetingData,
+                    OriginCoord,
+                    OpponentCoord,
+                    SelectableCoords))
+                {
+                    continue;
+                }
+
+                for (const FHexOffsetCoord& Coord : SelectableCoords)
+                {
+                    FEnemyActionCandidate Candidate;
+
+                    if (BuildCandidate(Instance, Coord, Candidate))
+                    {
+                        Candidates.Add(MoveTemp(Candidate));
+                    }
+                }
+
+                continue;
+            }
+
+            continue;
+        }
+        
         if (!Instance.SkillData->TargetingData.HasSteps())
         {
             FEnemyActionCandidate Candidate;

@@ -15,7 +15,12 @@
 				"CommonUI",
 				"UMG"
 			]
-		}
+		},
+        {
+            "Name": "MuksiEditor",
+            "Type": "Editor",
+            "LoadingPhase": "Default"
+        }
 	],
 	"Plugins": [
 		{
@@ -31,6 +36,10 @@
 		},
 		{
 			"Name": "StructUtils",
+			"Enabled": true
+		},
+		{
+			"Name": "ChaosClothAsset",
 			"Enabled": true
 		},
 		{
@@ -50,4 +59,4 @@
 			"Enabled": true
 		}
 	]
-}
+	}

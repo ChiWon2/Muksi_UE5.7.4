@@ -79,9 +79,15 @@ void UPlayerMode_Battle::TickPlayerMode()
 
 	FHitResult HitResult;
 	const bool bHasHitResult = PC->GetHitResultUnderCursor(ECC_Visibility, false, HitResult);
-
+	
 	UpdateHoveredGridTile(HitResult, bHasHitResult);
 	UpdateCardTargeting(HitResult, bHasHitResult);
+
+	// 마우스를 올린 Sidestep Preview의 목적지 표시
+	if (BattleTargetingManager && PC)
+	{
+		BattleTargetingManager->UpdatePlayerSidestepHover(PC);
+	}
 }
 
 void UPlayerMode_Battle::HandleLeftClick(const FInputActionValue& Value)
@@ -105,6 +111,14 @@ void UPlayerMode_Battle::HandleLeftClick(const FInputActionValue& Value)
 	const bool bHasHitResult = PC->GetHitResultUnderCursor(ECC_Visibility, false, HitResult);
 
 
+	// Sidestep은 Preview Actor를 직접 클릭하지 않고
+	// 마우스 화면 위치로 좌우 방향을 선택한다. 
+	// 나중에 리펙토링
+	if (BattleTargetingManager->HandlePlayerSidestepClick(PC))
+	{
+		return;
+	}
+	
 	if (BattleTargetingManager->RequestUpdatePlayerTargeting(HitResult, bHasHitResult)
 		&& BattleTargetingManager->RequestConfirmPlayerTargeting())
 	{

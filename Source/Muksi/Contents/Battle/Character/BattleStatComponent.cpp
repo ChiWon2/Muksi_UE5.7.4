@@ -113,6 +113,30 @@ void UBattleStatComponent::ModifyCurrentSpeed(float Delta)
 	SetCurrentSpeed(CurrentStats.Speed + Delta);
 }
 
+int32 UBattleStatComponent::GetWeaponMasteryBonus(EMuksiWeaponTypes WeaponType) const
+{
+	const FWeaponMasteryStat& Mastery = CurrentStats.WeaponMastery;
+
+	switch (WeaponType)
+	{
+	case EMuksiWeaponTypes::Sword:
+		return Mastery.SwordMastery;
+
+	case EMuksiWeaponTypes::Spear:
+		return Mastery.SpearMastery;
+
+	case EMuksiWeaponTypes::Fist:
+		return Mastery.FistMastery;
+
+	case EMuksiWeaponTypes::Blunt:
+		return Mastery.BluntMastery;
+
+	case EMuksiWeaponTypes::None:
+	default:
+		return 0;
+	}
+}
+
 void UBattleStatComponent::ModifySelectTimeBonus(float Delta)
 {
 	CurrentStats.SelectTimeBonus += Delta;

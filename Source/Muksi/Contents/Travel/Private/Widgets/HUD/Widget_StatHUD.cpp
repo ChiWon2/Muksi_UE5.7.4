@@ -120,8 +120,8 @@ void UWidget_StatHUD::RefreshStatUI()
 	);
 
 	SetTextIfValid(
-		HiddenWeaponMasteryText,
-		FText::FromString(FString::Printf(TEXT("암기: %d"), StatComponent->WeaponMasteryStat.HiddenWeaponMastery))
+		BluntMasteryText,
+		FText::FromString(FString::Printf(TEXT("둔기: %d"), StatComponent->WeaponMasteryStat.BluntMastery))
 	);
 
 	SetTextIfValid(

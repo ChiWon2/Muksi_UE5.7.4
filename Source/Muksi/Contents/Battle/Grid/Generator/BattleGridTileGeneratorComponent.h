@@ -40,4 +40,34 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ABattleGridManager> GridManager;
+	
+	//일자 그리드 기능----------------------------------------------------------------------------------------------------
+public:
+
+	//회전 후 확장된 1차원 그리드 타일 생성
+	ABattleGridTile* SpawnLinearTile(
+		const FHexOffsetCoord& Coord,
+		int32 AxisIndex,
+		const FTransform& AxisTransform
+	);
+	
+	float GetArenaBoundaryMargin() const
+	{
+		return ArenaBoundaryMargin;
+	}
+	
+	TSubclassOf<ABattleGridTile> GetLinearTileClass() const
+	{
+		return LinearTileClass;
+	}
+	
+private:
+	// 일자형 그리드에 사용할 공통 타일 클래스
+	UPROPERTY(EditAnywhere, BlueprintReadOnly,Category = "Battle|Grid|Generator", meta = (AllowPrivateAccess = "true"))
+	TSubclassOf<ABattleGridTile> LinearTileClass;
+
+	// 경기장 경계에서 확보할 거리
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Battle|Grid|Generator", meta = (AllowPrivateAccess = "true", ClampMin = "0.0"))
+	float ArenaBoundaryMargin = 100.0f;
+	//------------------------------------------------------------------------------------------------------------------
 };
