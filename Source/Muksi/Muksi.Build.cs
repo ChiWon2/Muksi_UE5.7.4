@@ -13,6 +13,7 @@ public class Muksi : ModuleRules
             "Core",
             "CoreUObject",
             "Engine",
+            "ChaosClothAssetEngine",
             "InputCore",
             "EnhancedInput",
             "GameplayTags",
@@ -38,6 +39,8 @@ public class Muksi : ModuleRules
             "RenderCore",
             "RHI",
             "PCG"
+            "Slate",
+            "SlateCore"
         });
 
         // Landscape raster extraction and undo transactions are compiled only for editor targets.

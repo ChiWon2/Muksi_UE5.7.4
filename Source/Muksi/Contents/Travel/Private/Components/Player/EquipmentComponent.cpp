@@ -117,6 +117,7 @@ bool UEquipmentComponent::EquipItemByInstanceId(FGuid InstanceId)
 		}
 	}
 
+	OnEquipmentSlotChanged.Broadcast(EquipmentSlot);
 	return true;
 }
 
@@ -138,6 +139,7 @@ bool UEquipmentComponent::UnequipItem(EMuksiEquipmentSlot Slot)
 				StatComponent->RefreshStats();
 			}
 		}
+		OnEquipmentSlotChanged.Broadcast(Slot);
 	}
 
 	return bRemoved;

@@ -7,6 +7,8 @@
 
 class UInventoryComponent;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnEquipmentSlotChanged, EMuksiEquipmentSlot);
+
 UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
 class MUKSI_API UEquipmentComponent : public UActorComponent
 {
@@ -39,6 +41,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	TMap<EMuksiEquipmentSlot, FGuid> GetEquippedItemIds() const { return EquippedItemIds; }
+
+	FOnEquipmentSlotChanged OnEquipmentSlotChanged;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Equipment")

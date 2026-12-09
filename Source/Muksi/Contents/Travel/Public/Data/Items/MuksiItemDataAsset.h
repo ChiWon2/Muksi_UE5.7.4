@@ -6,6 +6,7 @@
 #include "Muksi/Contents/Travel/Public/MuksiTypes/MuksiItemTypes.h"
 #include "MuksiItemDataAsset.generated.h"
 
+class UMuksiOutfitDataAsset;
 class UTexture2D;
 
 UCLASS(BlueprintType)
@@ -35,6 +36,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Equipment", meta = (EditCondition = "ItemType == EMuksiItemType::Equipment", EditConditionHides))
 	FMuksiItemStatModifier EquipmentStatModifier;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item|Equipment",
+		meta = (EditCondition = "ItemType == EMuksiItemType::Equipment && EquipmentSlot == EMuksiEquipmentSlot::Armor", EditConditionHides))
+	TObjectPtr<UMuksiOutfitDataAsset> OutfitSet = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UTexture2D> Icon = nullptr;
