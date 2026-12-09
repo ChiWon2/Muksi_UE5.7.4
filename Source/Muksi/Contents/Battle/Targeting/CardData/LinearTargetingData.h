@@ -3,7 +3,6 @@
 #include "CoreMinimal.h"
 
 #include "Muksi/Contents/Battle/Targeting/Selection/Linear/LinearTileSelectionData.h"
-#include "Muksi/Contents/Battle/Execution/Executions/Move/MoveExecutionData.h"
 
 #include "LinearTargetingData.generated.h"
 
@@ -41,23 +40,14 @@ struct FLinearTargetingData
 		))
 	ELinearTargetDirection Direction = ELinearTargetDirection::Forward;
 
-	// 고정 범위 / 목적지 선택
+	// 사거리 선택 방식
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Targeting",
 		meta = (
-			DisplayName = "Action Mode",
+			DisplayName = "Range Mode",
 			EditCondition = "TargetingType == EBattleTargetingType::Linear",
 			EditConditionHides
 		))
 	ELinearTargetActionMode ActionMode = ELinearTargetActionMode::Stationary;
-
-	// 이동 중 다른 캐릭터와 만났을 때 처리
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Targeting",
-		meta = (
-			DisplayName = "Encounter Policy",
-			EditCondition = "TargetingType == EBattleTargetingType::Linear && ActionMode == ELinearTargetActionMode::MoveToTarget",
-			EditConditionHides
-		))
-	EMuksiBattleMoveEncounterPolicy EncounterPolicy = EMuksiBattleMoveEncounterPolicy::StopBefore;
 
 	// 최대 사거리
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Targeting",
@@ -65,8 +55,8 @@ struct FLinearTargetingData
 			DisplayName = "Max Range",
 			EditCondition = "TargetingType == EBattleTargetingType::Linear",
 			EditConditionHides,
-			ClampMin = "1",
-			UIMin = "1"
+			ClampMin = "0",
+			UIMin = "0"
 		))
 	int32 MaxRange = 1;
 	

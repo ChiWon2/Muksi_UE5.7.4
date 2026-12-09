@@ -10,6 +10,7 @@
 #include "Muksi/Contents/Battle/Targeting/Context/TargetingStep.h"
 #include "Muksi/Contents/Battle/Targeting/Resolver/BattleTargetResolver.h"
 #include "Muksi/Contents/Battle/Targeting/Resolver/LinearTargetingResolver.h"
+#include "Muksi/Contents/Battle/Execution/Skill/BattleSkillExecution.h"
 
 bool UBattleActionExecutor::Initialize(ABattleGridManager* InGridManager, EBattleSimulationWorldType InGridWorldType)
 {
@@ -26,7 +27,12 @@ bool UBattleActionExecutor::ExecuteBattleAction(const FBattleAction& Action)
 		return false;
 
 	UMuksiBattleCardDataAsset* ExecutionCard = ResolveExecutionCard(Action);
-	if (!IsValid(ExecutionCard) || Action.ExecutionEntries.IsEmpty())
+	if (!IsValid(ExecutionCard))
+		return false;
+
+	const bool bUseSkillExecution = ExecutionCard->SkillExecutionClass != nullptr;
+	
+	if (!bUseSkillExecution && Action.ExecutionEntries.IsEmpty())
 		return false;
 
 	FTargetingResult TargetingResult;
@@ -40,7 +46,45 @@ bool UBattleActionExecutor::ExecuteBattleAction(const FBattleAction& Action)
 	bRunning = true;
 	bStopAfterCurrentExecution = false;
 	ActiveExecutionRunners.Reset();
+	
+	// Blueprint 기반 SkillExecution 초기화-------------------------------------------------------------------------------
+	if (bUseSkillExecution)
+	{
+		// 최초 스킬의 ExecutionContext 생성
+		FBattleExecutionContext Context;
 
+		Context.Attacker = CurrentAction.Attacker.Get();
+		Context.Card = CurrentExecutionCard;
+
+		Context.ExecutionMode =
+			BattleSimulationWorld::UsesSimulationRuntime(GridWorldType)
+			? EBattleExecutionMode::Simulation
+			: EBattleExecutionMode::ActualBattle;
+
+		Context.TargetingResult = ActionTargetingResult;
+		Context.BattleGridManager = GridManager;
+		Context.GridWorldType = GridWorldType;
+		Context.PresentationCharacters = PresentationCharacters;
+
+		// 생성한 Context 전달
+		if (!InitializeSkillExecution(Context))
+		{
+			UE_LOG(
+				LogTemp,
+				Error,
+				TEXT("[BattleActionExecutor] Failed to initialize SkillExecution.")
+			);
+
+			ResetRuntime();
+			return false;
+		}
+
+		AdvanceSkillPhase();
+
+		return true;
+	}
+	//------------------------------------------------------------------------------------------------------------------
+	// 기존 Execution 방식 유지
 	if (!BindExecutionNotifySources())
 	{
 		ResetRuntime();
@@ -63,9 +107,11 @@ void UBattleActionExecutor::StopAfterCurrentExecution()
 	bStopAfterCurrentExecution = true;
 	UnbindExecutionNotifySources();
 
-	for (UBattleExecutionRunner* Runner : ActiveExecutionRunners)
+	const auto Runners = GetActiveRunners();
+
+	for (UBattleExecutionRunner* Runner : Runners)
 	{
-		if (Runner)
+		if (IsValid(Runner))
 			Runner->StopAfterCurrentExecution();
 	}
 }
@@ -266,6 +312,609 @@ void UBattleActionExecutor::HandleBattleExecutionNotify(ABattleCharacterBase* No
 		RunExecutionEntriesForNotify(NotifySource, NotifyKey, SourceAnimKey);
 }
 
+TArray<TObjectPtr<UBattleExecutionRunner>>& UBattleActionExecutor::GetActiveRunners()
+{
+	if (IsValid(CurrentSkillState.SkillExecution.Get()))
+	{
+		return CurrentSkillState.ActiveRunners;
+	}
+
+	return ActiveExecutionRunners;	
+}
+
+const TArray<TObjectPtr<UBattleExecutionRunner>>& UBattleActionExecutor::GetActiveRunners() const
+{
+	if (IsValid(CurrentSkillState.SkillExecution.Get()))
+	{
+		return CurrentSkillState.ActiveRunners;
+	}
+
+	return ActiveExecutionRunners;
+}
+
+bool UBattleActionExecutor::RunExecutionEntries(const TArray<FBattleExecutionEntry>& ExecutionEntries,
+                                                ABattleCharacterBase* ExecutionSource, FSimpleDelegate CompletionDelegate)
+{
+	if (!bRunning ||
+		bStopAfterCurrentExecution ||
+		ExecutionEntries.IsEmpty())
+	{
+		return false;
+	}
+
+	UBattleExecutionRunner* Runner =
+		NewObject<UBattleExecutionRunner>(this);
+
+	if (!Runner)
+		return false;
+
+	FBattleExecutionContext Context;
+
+	// Blueprint 기반 SkillExecution
+	if (IsValid(CurrentSkillState.SkillExecution.Get()))
+	{
+		Context = CurrentSkillState.ExecutionContext;
+	}
+	else
+	{
+		// 기존 Execution 방식 유지
+		Context.Attacker = CurrentAction.Attacker.Get();
+		Context.Card = CurrentExecutionCard;
+
+		Context.ExecutionMode =
+			BattleSimulationWorld::UsesSimulationRuntime(GridWorldType)
+			? EBattleExecutionMode::Simulation
+			: EBattleExecutionMode::ActualBattle;
+
+		Context.TargetingResult = ActionTargetingResult;
+		Context.BattleGridManager = GridManager;
+		Context.GridWorldType = GridWorldType;
+		Context.PresentationCharacters = PresentationCharacters;
+	}
+
+	// 별도의 ExecutionSource가 지정된 경우
+	if (IsValid(ExecutionSource))
+	{
+		Context.Attacker = ExecutionSource;
+	}
+
+	GetActiveRunners().Add(Runner);
+
+	FBattleExecutionEntryStarted OnEntryStarted;
+
+	OnEntryStarted.BindUObject(
+		this,
+		&UBattleActionExecutor::HandleExecutionEntryStarted
+	);
+
+	FBattleExecutionRunnerFinished OnFinished;
+
+	if (IsValid(CurrentSkillState.SkillExecution.Get()))
+	{
+		OnFinished.BindUObject(
+			this,
+			&UBattleActionExecutor::HandleSkillExecutionRunnerFinished,
+			MoveTemp(CompletionDelegate)
+		);
+	}
+	else
+	{
+		OnFinished.BindUObject(
+			this,
+			&UBattleActionExecutor::HandleExecutionRunnerFinished
+		);
+	}
+
+	Runner->RunExecutionEntries(
+		ExecutionEntries,
+		Context,
+		OnEntryStarted,
+		FBattleExecutionEntryFinished(),
+		OnFinished
+	);
+
+	return true;
+}
+
+bool UBattleActionExecutor::HandleSkillExecutionRequested( UBattleSkillExecution* RequestingSkillExecution,
+	const TArray<FBattleExecutionEntry>& ExecutionEntries,
+	FSimpleDelegate CompletionDelegate)
+{
+	if (!IsCurrentSkillExecution(RequestingSkillExecution))
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[BattleActionExecutor] Execution request rejected. Inactive SkillExecution.")
+		);
+
+		return false;
+	}
+
+	return RunExecutionEntries(
+		ExecutionEntries,
+		nullptr,
+		MoveTemp(CompletionDelegate)
+	);
+}
+
+void UBattleActionExecutor::HandleSkillExecutionRunnerFinished(UBattleExecutionRunner* FinishedRunner,
+	FSimpleDelegate CompletionDelegate)
+{
+	if (!bRunning || !FinishedRunner)
+		return;
+
+	if (CurrentSkillState.ActiveRunners.RemoveSingle(
+		FinishedRunner) == 0)
+	{
+		return;
+	}
+
+	CompletionDelegate.ExecuteIfBound();
+
+	TryCompleteAction();
+}
+
+bool UBattleActionExecutor::InitializeSkillExecution(const FBattleExecutionContext& InContext)
+{
+	UMuksiBattleCardDataAsset* SkillCard =
+        InContext.Card.Get();
+
+    if (!IsValid(SkillCard))
+        return false;
+
+    if (!SkillCard->SkillExecutionClass)
+        return false;
+
+    if (SkillCard->SkillExecutionClass
+        ->HasAnyClassFlags(CLASS_Abstract))
+    {
+        return false;
+    }
+
+    // 전달받은 스킬의 Execution 객체 생성
+    CurrentSkillState.SkillExecution =
+        NewObject<UBattleSkillExecution>(
+            this,
+            SkillCard->SkillExecutionClass
+        );
+
+    if (!IsValid(CurrentSkillState.SkillExecution.Get()))
+        return false;
+
+    // 전달받은 Context 저장
+    CurrentSkillState.ExecutionContext = InContext;
+
+    // 실행 상태 초기화
+    CurrentSkillState.Phase = ESkillExecutionPhase::None;
+    CurrentSkillState.bFinished = false;
+    CurrentSkillState.bPhaseFinishRequested = false;
+
+    // SkillExecution 초기화
+    CurrentSkillState.SkillExecution->Initialize(
+        CurrentSkillState.ExecutionContext
+    );
+
+    // Execution 요청 Delegate
+    FRequestSkillExecutionEntries RequestDelegate;
+
+    RequestDelegate.BindUObject(
+        this,
+        &UBattleActionExecutor::HandleSkillExecutionRequested
+    );
+
+    CurrentSkillState.SkillExecution
+        ->SetExecutionRequestDelegate(
+            MoveTemp(RequestDelegate)
+        );
+
+    // Phase 종료 Delegate
+    FSkillExecutionPhaseFinished PhaseFinishedDelegate;
+
+    PhaseFinishedDelegate.BindUObject(
+        this,
+        &UBattleActionExecutor::HandleSkillPhaseFinished
+    );
+
+    CurrentSkillState.SkillExecution
+        ->SetPhaseFinishedDelegate(
+            MoveTemp(PhaseFinishedDelegate)
+        );
+
+    // SkillExecution 전체 종료 Delegate
+    FSkillExecutionEndRequested EndRequestedDelegate;
+
+    EndRequestedDelegate.BindUObject(
+        this,
+        &UBattleActionExecutor::HandleSkillExecutionEndRequested
+    );
+
+    CurrentSkillState.SkillExecution
+        ->SetEndRequestedDelegate(
+            MoveTemp(EndRequestedDelegate)
+        );
+
+    // 다른 스킬 실행 요청 Delegate
+    FRequestOtherSkillExecution OtherSkillRequestDelegate;
+
+    OtherSkillRequestDelegate.BindUObject(
+        this,
+        &UBattleActionExecutor::HandleOtherSkillExecutionRequested
+    );
+
+    CurrentSkillState.SkillExecution
+        ->SetOtherSkillExecutionRequestDelegate(
+            MoveTemp(OtherSkillRequestDelegate)
+        );
+
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[BattleActionExecutor] SkillExecution Initialized. Skill=%s Class=%s World=%d"),
+        *SkillCard->GetName(),
+        *CurrentSkillState.SkillExecution->GetClass()->GetName(),
+        static_cast<int32>(GridWorldType)
+    );
+
+    return true;
+}
+
+void UBattleActionExecutor::AdvanceSkillPhase()
+{
+	if (!bRunning ||
+		!IsValid(CurrentSkillState.SkillExecution.Get()) ||
+		CurrentSkillState.bFinished ||
+		bStopAfterCurrentExecution)
+	{
+		return;
+	}
+
+	CurrentSkillState.bPhaseFinishRequested = false;
+
+	switch (CurrentSkillState.Phase)
+	{
+	case ESkillExecutionPhase::None:
+		CurrentSkillState.Phase =
+			ESkillExecutionPhase::Start;
+
+		CurrentSkillState.SkillExecution->OnSkillStart();
+		break;
+
+	case ESkillExecutionPhase::Start:
+		CurrentSkillState.Phase =
+			ESkillExecutionPhase::Animation;
+
+		CurrentSkillState.SkillExecution->OnSkillAnimation();
+		break;
+
+	case ESkillExecutionPhase::Animation:
+		CurrentSkillState.Phase =
+			ESkillExecutionPhase::End;
+
+		CurrentSkillState.SkillExecution->OnSkillEnd();
+		break;
+
+	case ESkillExecutionPhase::End:
+		CurrentSkillState.Phase =
+			ESkillExecutionPhase::Completed;
+
+		CurrentSkillState.bFinished = true;
+
+		TryCompleteAction();
+		break;
+
+	case ESkillExecutionPhase::Completed:
+	default:
+		break;
+	}
+}
+
+void UBattleActionExecutor::HandleSkillPhaseFinished(UBattleSkillExecution* RequestingSkillExecution)
+{
+	if (!IsCurrentSkillExecution(RequestingSkillExecution) ||
+		CurrentSkillState.bPhaseFinishRequested ||
+		bStopAfterCurrentExecution)
+	{
+		return;
+	}
+
+	if (CurrentSkillState.Phase == ESkillExecutionPhase::None ||
+		CurrentSkillState.Phase == ESkillExecutionPhase::Completed)
+	{
+		return;
+	}
+
+	CurrentSkillState.bPhaseFinishRequested = true;
+
+	TryCompleteAction();
+}
+
+bool UBattleActionExecutor::HandleSkillExecutionEndRequested( UBattleSkillExecution* RequestingSkillExecution)
+{
+	if (!IsCurrentSkillExecution(RequestingSkillExecution))
+	{
+		return false;
+	}
+
+	CurrentSkillState.bPhaseFinishRequested = false;
+
+	CurrentSkillState.Phase =
+		ESkillExecutionPhase::Completed;
+
+	CurrentSkillState.bFinished = true;
+
+	UE_LOG(
+		LogTemp,
+		Display,
+		TEXT("[BattleActionExecutor] SkillExecution ended manually. World=%d"),
+		static_cast<int32>(GridWorldType)
+	);
+
+	TryCompleteAction();
+
+	return true;
+}
+
+bool UBattleActionExecutor::PushSkillExecutionState()
+{
+	if (!bRunning ||
+		!IsValid(CurrentSkillState.SkillExecution.Get()) ||
+		CurrentSkillState.bFinished ||
+		bStopAfterCurrentExecution)
+	{
+		return false;
+	}
+
+	// 실행 중인 Runner가 있다면 상태 보관 불가
+	if (!CurrentSkillState.ActiveRunners.IsEmpty())
+		return false;
+
+	SkillExecutionStack.Add(
+		MoveTemp(CurrentSkillState)
+	);
+
+	CurrentSkillState = FSkillExecutionState();
+
+	UE_LOG(
+		LogTemp,
+		Display,
+		TEXT("[BattleActionExecutor] SkillExecution Pushed. Depth=%d"),
+		SkillExecutionStack.Num()
+	);
+
+	return true;
+}
+
+bool UBattleActionExecutor::PopSkillExecutionState()
+{
+	if (SkillExecutionStack.IsEmpty())
+		return false;
+
+	CurrentSkillState =
+		MoveTemp(SkillExecutionStack.Last());
+
+	SkillExecutionStack.Pop();
+
+	UE_LOG(
+		LogTemp,
+		Display,
+		TEXT("[BattleActionExecutor] SkillExecution Popped. Depth=%d"),
+		SkillExecutionStack.Num()
+	);
+
+	return true;
+}
+
+void UBattleActionExecutor::CompleteCurrentSkillExecution()
+{
+	if (!bRunning ||
+		!IsValid(CurrentSkillState.SkillExecution.Get()) ||
+		!CurrentSkillState.bFinished ||
+		!CurrentSkillState.ActiveRunners.IsEmpty())
+	{
+		return;
+	}
+
+	// 기존 스킬이 없다면 전체 BattleAction 종료
+	if (SkillExecutionStack.IsEmpty())
+	{
+		CompleteAction();
+		return;
+	}
+
+	// 현재 스킬의 완료 Delegate 보관
+	FSimpleDelegate CompletionDelegate = MoveTemp(CurrentSkillState.OnSkillExecutionCompleted);
+
+	// 이전 스킬 상태 복구
+	if (!PopSkillExecutionState())
+		return;
+
+	// 이전 스킬의 Blueprint 실행 흐름 재개
+	CompletionDelegate.ExecuteIfBound();
+
+	// 완료 콜백에서 실행 상태가 변경될 수 있으므로
+	// 여기서는 추가로 상태를 변경하지 않음
+}
+
+bool UBattleActionExecutor::HandleOtherSkillExecutionRequested(
+	UBattleSkillExecution* RequestingSkillExecution,
+	UMuksiBattleCardDataAsset* NewSkill,
+	FSimpleDelegate CompletionDelegate)
+{
+	if (!bRunning ||
+		bStopAfterCurrentExecution ||
+		CurrentSkillState.bFinished ||
+		CurrentSkillState.bPhaseFinishRequested)
+	{
+		return false;
+	}
+
+	// OnSkillStart에서만 스킬 변경 허용
+	if (CurrentSkillState.Phase != ESkillExecutionPhase::Start)
+	{
+		return false;
+	}
+
+	if (!IsValid(RequestingSkillExecution) ||
+		!IsValid(NewSkill))
+	{
+		return false;
+	}
+
+	// 현재 실행 중인 SkillExecution만 요청 가능
+	if (CurrentSkillState.SkillExecution.Get() !=
+		RequestingSkillExecution)
+	{
+		return false;
+	}
+
+	// 실행 중인 Runner가 있다면 전환 불가
+	if (!CurrentSkillState.ActiveRunners.IsEmpty())
+		return false;
+
+	// 새로운 스킬의 ExecutionClass 검사
+	if (!NewSkill->SkillExecutionClass ||
+		NewSkill->SkillExecutionClass
+			->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return false;
+	}
+
+	// 자기 자신 및 순환 스킬 변경 방지
+	if (IsSkillAlreadyInExecutionChain(NewSkill))
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[BattleActionExecutor] Circular skill change blocked. Current=%s Requested=%s Depth=%d World=%d"),
+			*GetNameSafe(CurrentSkillState.ExecutionContext.Card.Get()),
+			*GetNameSafe(NewSkill),
+			SkillExecutionStack.Num(),
+			static_cast<int32>(GridWorldType)
+		);
+
+		return false;
+	}
+	
+	UE_LOG(
+		LogTemp,
+		Display,
+		TEXT("[BattleActionExecutor] Other Skill Requested. Skill=%s World=%d"),
+		*NewSkill->GetName(),
+		static_cast<int32>(GridWorldType)
+	);
+	
+	//기존 Targeting 범위 상속, 스킬 교체 처리
+	FTargetingResult InheritedTargetingResult;
+
+	if (!FLinearTargetingResolver::BuildInheritedTargetingResult(
+		CurrentSkillState.ExecutionContext.Attacker.Get(),
+		GridManager.Get(),
+		GridWorldType,
+		NewSkill->LinearTargeting,
+		CurrentSkillState.ExecutionContext.TargetingResult,
+		InheritedTargetingResult))
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[BattleActionExecutor] Failed to inherit TargetingResult. Skill=%s"),
+			*NewSkill->GetName()
+		);
+
+		return false;
+	}
+
+	FBattleExecutionContext NewContext =
+	CurrentSkillState.ExecutionContext;
+
+	// 변경할 스킬 지정
+	NewContext.Card = NewSkill;
+
+	// 상속받은 TargetingResult 지정
+	NewContext.TargetingResult =
+		MoveTemp(InheritedTargetingResult);
+
+	// 이전 Execution의 개별 실행 데이터 제거
+	NewContext.ExecutionData.Reset();
+	NewContext.ExecutionTarget = nullptr;
+	NewContext.NestedRunnerDepth = 0;
+	NewContext.RequestRuntimeExecutionEntries.Unbind();
+	
+	if (!PushSkillExecutionState())
+	{
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[BattleActionExecutor] Failed to push current SkillExecution.")
+		);
+
+		return false;
+	}
+	
+	if (!InitializeSkillExecution(NewContext))
+	{
+		// 초기화 실패 시 기존 스킬 복구
+		PopSkillExecutionState();
+
+		UE_LOG(
+			LogTemp,
+			Warning,
+			TEXT("[BattleActionExecutor] Failed to initialize new SkillExecution.")
+		);
+
+		return false;
+	}
+	CurrentSkillState.OnSkillExecutionCompleted =
+	MoveTemp(CompletionDelegate);
+
+	UE_LOG(
+		LogTemp,
+		Display,
+		TEXT("[BattleActionExecutor] Skill Changed. Skill=%s Depth=%d World=%d"),
+		*NewSkill->GetName(),
+		SkillExecutionStack.Num(),
+		static_cast<int32>(GridWorldType)
+	);
+
+	AdvanceSkillPhase();
+
+	return true;
+}
+
+bool UBattleActionExecutor::IsCurrentSkillExecution(const UBattleSkillExecution* SkillExecution) const
+{
+	return bRunning &&
+		   IsValid(SkillExecution) &&
+		   IsValid(CurrentSkillState.SkillExecution.Get()) &&
+		   CurrentSkillState.SkillExecution.Get() ==
+			   SkillExecution &&
+		   !CurrentSkillState.bFinished;
+}
+
+bool UBattleActionExecutor::IsSkillAlreadyInExecutionChain(const UMuksiBattleCardDataAsset* SkillCard) const
+{
+	if (!IsValid(SkillCard))
+		return false;
+
+	// 현재 실행 중인 스킬 검사
+	if (CurrentSkillState.ExecutionContext.Card.Get() == SkillCard)
+	{
+		return true;
+	}
+
+	// Stack에 보관된 스킬 검사
+	for (const FSkillExecutionState& SkillState : SkillExecutionStack)
+	{
+		if (SkillState.ExecutionContext.Card.Get() == SkillCard)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void UBattleActionExecutor::RunExecutionEntriesForNotify(ABattleCharacterBase* NotifySource, FName NotifyKey, FName SourceAnimKey)
 {
 	for (const FBattleExecutionNotify& ExecutionNotify : CurrentAction.ExecutionNotifies)
@@ -283,44 +932,13 @@ void UBattleActionExecutor::RunExecutionEntriesForNotify(ABattleCharacterBase* N
 	}
 }
 
-bool UBattleActionExecutor::RunExecutionEntries(const TArray<FBattleExecutionEntry>& ExecutionEntries, ABattleCharacterBase* ExecutionSource)
-{
-	if (!bRunning || bStopAfterCurrentExecution || ExecutionEntries.IsEmpty())
-		return false;
-
-	UBattleExecutionRunner* Runner = NewObject<UBattleExecutionRunner>(this);
-	if (!Runner)
-		return false;
-
-	FBattleExecutionContext Context;
-	Context.Attacker = IsValid(ExecutionSource) ? ExecutionSource : CurrentAction.Attacker.Get();
-	Context.Card = CurrentExecutionCard;
-	Context.ExecutionMode = BattleSimulationWorld::UsesSimulationRuntime(GridWorldType)? EBattleExecutionMode::Simulation : EBattleExecutionMode::ActualBattle;
-	Context.TargetingResult = ActionTargetingResult;
-	Context.BattleGridManager = GridManager;
-	Context.GridWorldType = GridWorldType;
-	Context.PresentationCharacters = PresentationCharacters;
-
-	ActiveExecutionRunners.Add(Runner);
-
-	FBattleExecutionEntryStarted OnEntryStarted;
-	OnEntryStarted.BindUObject(this, &UBattleActionExecutor::HandleExecutionEntryStarted);
-
-	FBattleExecutionRunnerFinished OnFinished;
-	OnFinished.BindUObject(this, &UBattleActionExecutor::HandleExecutionRunnerFinished);
-
-	Runner->RunExecutionEntries(ExecutionEntries, Context, OnEntryStarted, FBattleExecutionEntryFinished(), OnFinished);
-	return true;
-}
 
 void UBattleActionExecutor::HandleExecutionEntryStarted(const FBattleExecutionEntry& Entry, int32 EntryIndex, FBattleExecutionContext& InOutExecutionContext)
 {
 	if (!bRunning)
 		return;
 
-	// Action 시작 시 Resolve한 Targeting 스냅샷을 모든 Entry에 유지한다.
-	InOutExecutionContext.TargetingResult = ActionTargetingResult;
-	OnExecutionEntryStarted.ExecuteIfBound(CurrentAction, Entry, EntryIndex, ActionTargetingResult);
+	OnExecutionEntryStarted.ExecuteIfBound(CurrentAction, Entry, EntryIndex, InOutExecutionContext.TargetingResult);
 }
 
 void UBattleActionExecutor::HandleExecutionRunnerFinished(UBattleExecutionRunner* FinishedRunner)
@@ -332,8 +950,39 @@ void UBattleActionExecutor::HandleExecutionRunnerFinished(UBattleExecutionRunner
 
 void UBattleActionExecutor::TryCompleteAction()
 {
-	if (bRunning && ActiveExecutionRunners.IsEmpty())
+	if (!bRunning)
+		return;
+
+	if (!GetActiveRunners().IsEmpty())
+		return;
+
+	// 전체 BattleAction 중단 요청
+	if (bStopAfterCurrentExecution)
+	{
 		CompleteAction();
+		return;
+	}
+
+	if (IsValid(CurrentSkillState.SkillExecution.Get()))
+	{
+		// 현재 SkillExecution 종료
+		if (CurrentSkillState.bFinished)
+		{
+			CompleteCurrentSkillExecution();
+			return;
+		}
+
+		// 다음 Phase 진행
+		if (CurrentSkillState.bPhaseFinishRequested)
+		{
+			AdvanceSkillPhase();
+		}
+
+		return;
+	}
+
+	// 기존 Execution 방식
+	CompleteAction();
 }
 
 void UBattleActionExecutor::CompleteAction()
@@ -347,15 +996,25 @@ void UBattleActionExecutor::CompleteAction()
 void UBattleActionExecutor::ResetRuntime()
 {
 	UnbindExecutionNotifySources();
+
 	bRunning = false;
+
 	RestorePresentationCharacters();
 	PresentationCharacters.Reset();
+
 	bStopAfterCurrentExecution = false;
+
 	CurrentAction = FBattleAction();
 	CurrentExecutionCard = nullptr;
+
 	ActionTargetingResult.Reset();
 	NotifyAnimationComponents.Reset();
 	ActiveExecutionRunners.Reset();
+	
+	//스킬 stack
+	SkillExecutionStack.Reset();
+	
+	CurrentSkillState = FSkillExecutionState();
 }
 
 void UBattleActionExecutor::RestorePresentationCharacters()

@@ -44,7 +44,9 @@ public class Muksi : ModuleRules
             PrivateDependencyModuleNames.AddRange(new string[]
             {
                 "UnrealEd",
-                "BlueprintGraph"
+                "BlueprintGraph",
+                "Kismet",
+                "KismetCompiler"
             });
         }
 

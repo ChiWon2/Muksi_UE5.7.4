@@ -119,6 +119,28 @@ bool FLinearTargetingResolver::BuildStationaryGroups(ABattleGridManager* GridMan
     {
         return false;
     }
+    // 사거리 0인 제자리 스킬 처리
+    if (TargetingData.MaxRange == 0)
+    {
+        if (!IsValid(GridManager) ||
+        GridManager->GetGridHeight() != 1 ||
+        !GridManager->IsValidCoord(OriginCoord))
+        {
+            return false;
+        }
+
+        FTargetingGroup& SelfGroup =
+            OutGroups.AddDefaulted_GetRef();
+
+        SelfGroup.Direction = INDEX_NONE;
+        SelfGroup.PathRange = 0;
+
+        // 자신의 위치를 범위에 포함
+        SelfGroup.PathCoords.Add(OriginCoord);
+        SelfGroup.AffectedCoords.Add(OriginCoord);
+
+        return true;
+    }
 
     TArray<FHexOffsetCoord> RangeCoords;
 
@@ -160,15 +182,26 @@ bool FLinearTargetingResolver::BuildStationaryGroups(ABattleGridManager* GridMan
 
         FrontGroup.AffectedCoords = FrontGroup.PathCoords;
 
+        FrontGroup.Direction =
+            FHexGridMath::GetClosestDirection(
+                OriginCoord,
+                FrontGroup.PathCoords.Last()
+            );
+
         OutGroups.Add(MoveTemp(FrontGroup));
     }
-
     // 후방 범위
     if (!BackGroup.PathCoords.IsEmpty())
     {
         BackGroup.PathRange = BackGroup.PathCoords.Num();
 
         BackGroup.AffectedCoords = BackGroup.PathCoords;
+
+        BackGroup.Direction =
+            FHexGridMath::GetClosestDirection(
+                OriginCoord,
+                BackGroup.PathCoords.Last()
+            );
 
         OutGroups.Add(MoveTemp(BackGroup));
     }
@@ -257,8 +290,7 @@ bool FLinearTargetingResolver::ResolveTargetingResult(ABattleCharacterBase* Atta
     // =========================================
     // Stationary
     // =========================================
-    if (TargetingData.ActionMode ==
-        ELinearTargetActionMode::Stationary)
+    if (TargetingData.ActionMode == ELinearTargetActionMode::Stationary)
     {
         StepResult.Step.TargetCoord = OriginCoord;
 
@@ -270,6 +302,17 @@ bool FLinearTargetingResolver::ResolveTargetingResult(ABattleCharacterBase* Atta
             StepResult.Groups))
         {
             return false;
+        }
+
+        // 단일 방향의 Fixed Range인 경우
+        if (TargetingData.Direction !=
+                ELinearTargetDirection::Both &&
+            StepResult.Groups.Num() == 1)
+        {
+            const FTargetingGroup& Group =
+                StepResult.Groups[0];
+
+            StepResult.Step.Direction = Group.Direction;
         }
     }
     // =========================================
@@ -312,7 +355,7 @@ bool FLinearTargetingResolver::ResolveTargetingResult(ABattleCharacterBase* Atta
 
         const int32 StepX = DeltaX > 0 ? 1 : -1;
 
-        // 시작 칸을 제외한 이동 구간
+        // 시작 칸을 제외한 선택 사거리
         for (int32 Index = 1;
              Index <= Group.PathRange;
              ++Index)
@@ -324,6 +367,9 @@ bool FLinearTargetingResolver::ResolveTargetingResult(ABattleCharacterBase* Atta
 
             Group.PathCoords.Add(CurrentCoord);
         }
+
+        // 선택한 사거리 전체를 효과 범위로 설정
+        Group.AffectedCoords = Group.PathCoords;
     }
     else
     {
@@ -351,6 +397,189 @@ bool FLinearTargetingResolver::ResolveTargetingResult(ABattleCharacterBase* Atta
     }
     
     OutResult.Steps.Add(MoveTemp(StepResult));
+
+    return true;
+}
+
+bool FLinearTargetingResolver::BuildInheritedTargetingResult(ABattleCharacterBase* Attacker,
+    ABattleGridManager* GridManager, EBattleSimulationWorldType WorldType, const FLinearTargetingData& NewTargetingData,
+    const FTargetingResult& PreviousResult, FTargetingResult& OutResult)
+{
+    OutResult.Reset();
+
+    if (!IsValid(Attacker) ||
+        !IsValid(GridManager) ||
+        GridManager->GetGridHeight() != 1 ||
+        NewTargetingData.MaxRange <= 0)
+    {
+        return false;
+    }
+
+    // 현재는 Linear Targeting만 지원
+    if (NewTargetingData.TargetingType !=
+            EBattleTargetingType::Linear ||
+        PreviousResult.bHasSidestepPlan)
+    {
+        return false;
+    }
+
+    if (PreviousResult.Steps.Num() != 1)
+        return false;
+
+    const FTargetingStepResult& PreviousStep =
+        PreviousResult.Steps[0];
+
+    // 현재는 단일 방향 Targeting만 지원
+    if (PreviousStep.Groups.Num() != 1)
+        return false;
+
+    const FTargetingGroup& PreviousGroup =
+        PreviousStep.Groups[0];
+
+    if (PreviousGroup.PathCoords.IsEmpty())
+        return false;
+
+    const FHexOffsetCoord PreviousOrigin =
+        PreviousStep.Step.OriginCoord;
+
+    const FHexOffsetCoord PreviousEnd =
+        PreviousGroup.GetRangeEndCoord();
+
+    const FHexOffsetCoord CurrentOrigin =
+        Attacker->GetCharacterCoord();
+
+    if (!GridManager->IsValidCoord(PreviousOrigin) ||
+        !GridManager->IsValidCoord(PreviousEnd) ||
+        !GridManager->IsValidCoord(CurrentOrigin))
+    {
+        return false;
+    }
+    // 기존 Targeting 방향 계산
+    const int32 OriginalDeltaX =
+        PreviousEnd.X - PreviousOrigin.X;
+
+    if (OriginalDeltaX == 0)
+        return false;
+
+    const int32 StepX =
+        OriginalDeltaX > 0 ? 1 : -1;
+
+    const int32 OriginalRange =
+        FMath::Abs(OriginalDeltaX);
+
+    // 기존 시작 위치에서 실제로 이동한 거리
+    const int32 ConsumedRange =
+        (CurrentOrigin.X - PreviousOrigin.X) * StepX;
+
+    // 기존 Targeting 범위 밖으로 이동한 경우
+    if (ConsumedRange < 0 ||
+        ConsumedRange > OriginalRange ||
+        CurrentOrigin.Y != PreviousOrigin.Y)
+    {
+        return false;
+    }
+
+    const int32 RemainingRange =
+        OriginalRange - ConsumedRange;
+
+    // 새로운 스킬의 최대 사거리 적용
+    const int32 EffectiveRange =
+        FMath::Min(
+            RemainingRange,
+            NewTargetingData.MaxRange
+        );
+    FTargetingStepResult NewStepResult;
+
+    NewStepResult.Step.OriginCoord =
+        CurrentOrigin;
+
+    NewStepResult.Step.Direction =
+        PreviousGroup.Direction;
+
+    FTargetingGroup& NewGroup =
+        NewStepResult.Groups.AddDefaulted_GetRef();
+
+    NewGroup.Direction =
+        PreviousGroup.Direction;
+
+    // 기존 Targeting 범위 내에서만 좌표 생성
+    for (int32 Distance = 1;
+         Distance <= EffectiveRange;
+         ++Distance)
+    {
+        const FHexOffsetCoord Coord(
+            CurrentOrigin.X + StepX * Distance,
+            CurrentOrigin.Y
+        );
+
+        if (!GridManager->IsValidCoord(Coord))
+            break;
+
+        // 기존 스킬의 범위를 벗어나지 않도록 제한
+        if (!PreviousGroup.PathCoords.Contains(Coord))
+            break;
+
+        NewGroup.PathCoords.Add(Coord);
+    }
+
+    NewGroup.PathRange =
+        NewGroup.PathCoords.Num();
+
+    NewGroup.AffectedCoords =
+        NewGroup.PathCoords;
+    if (NewTargetingData.ActionMode ==
+     ELinearTargetActionMode::Stationary)
+    {
+        // 기존 Fixed Range 동작 유지
+        NewStepResult.Step.TargetCoord =
+            CurrentOrigin;
+    }
+    else if (NewTargetingData.ActionMode ==
+        ELinearTargetActionMode::MoveToTarget)
+    {
+        // Selectable Range의 목적지 설정
+        NewStepResult.Step.TargetCoord =
+            NewGroup.PathCoords.IsEmpty()
+            ? CurrentOrigin
+            : NewGroup.GetRangeEndCoord();
+    }
+    else
+    {
+        return false;
+    }
+    GridManager->GetCharactersAtCoords(
+        WorldType,
+        NewGroup.AffectedCoords,
+        NewGroup.Targets
+    );
+
+    // 공격자 자신과 유효하지 않은 대상 제외
+    NewGroup.Targets.RemoveAll(
+        [Attacker](
+            const TObjectPtr<ABattleCharacterBase>& Target)
+        {
+            return !IsValid(Target.Get()) ||
+                   Target.Get() == Attacker;
+        }
+    );
+
+    UE_LOG(
+        LogTemp,
+        Display,
+        TEXT("[LinearTargetingResolver] Inherited Range. "
+             "Original=%d Consumed=%d Remaining=%d "
+             "NewMax=%d Applied=%d World=%d"),
+        OriginalRange,
+        ConsumedRange,
+        RemainingRange,
+        NewTargetingData.MaxRange,
+        NewGroup.PathRange,
+        static_cast<int32>(WorldType)
+    );
+
+    OutResult.Steps.Add(
+        MoveTemp(NewStepResult)
+    );
 
     return true;
 }

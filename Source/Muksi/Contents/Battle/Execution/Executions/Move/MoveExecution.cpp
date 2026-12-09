@@ -1,6 +1,7 @@
 #include "Muksi/Contents/Battle/Execution/Executions/Move/MoveExecution.h"
 
 #include "Muksi/Contents/Battle/Animations/MuksiBattleAnimationComponent.h"
+#include "Muksi/Contents/Battle/Animations/Notifies/MuksiBattleExecutionAnimNotify.h"
 #include "Muksi/Contents/Battle/Character/BattleCharacterBase.h"
 #include "Muksi/Contents/Battle/Grid/BattleGridManager.h"
 #include "Muksi/Contents/Battle/Grid/Navigation/BattleGridNavigationComponent.h"
@@ -33,23 +34,7 @@ void UMoveExecution::Execute(const FBattleExecutionContext& Context, FBattleExec
 	CachedMoveData = *MoveData;
 	bHasMoveData = true;
 	
-	// ==========================================
-	// 1차원 MoveToTarget의 EncounterPolicy 적용
-	// ==========================================
-	if (GridManager->GetGridHeight() == 1 &&
-		CachedMoveData.MoveType ==
-			EMuksiBattleMoveType::GroundPath &&
-		IsValid(Context.Card.Get()) &&
-		Context.Card->LinearTargeting.ActionMode ==
-			ELinearTargetActionMode::MoveToTarget)
-	{
-		// ExecutionData가 아니라 카드의 Targeting 설정을 사용
-		CachedMoveData.EncounterPolicy =
-			Context.Card->LinearTargeting.EncounterPolicy;
-
-		
-		
-	}
+	
 
 	NavigationComponent = GridManager->GetNavigationComponent();
 	MovementComponent = MovingCharacter->GetBattleMovementComponent();
@@ -68,8 +53,7 @@ void UMoveExecution::Execute(const FBattleExecutionContext& Context, FBattleExec
 	// GrabAndCarry 이동 계획 계산
 	// ==========================================
 	if (GridManager->GetGridHeight() == 1 &&
-		CachedMoveData.MoveType ==
-			EMuksiBattleMoveType::GroundPath &&
+	CachedMoveData.IsGroundMovement() &&
 		CachedMoveData.EncounterPolicy ==
 			EMuksiBattleMoveEncounterPolicy::GrabAndCarry)
 	{
@@ -111,7 +95,7 @@ void UMoveExecution::Execute(const FBattleExecutionContext& Context, FBattleExec
 	}
 
 	// 1차원 GroundPath의 StopBefore 처리
-	if (CachedMoveData.MoveType == EMuksiBattleMoveType::GroundPath &&
+	if (CachedMoveData.IsGroundMovement() &&
 		CachedMoveData.EncounterPolicy == EMuksiBattleMoveEncounterPolicy::StopBefore &&
 		GridManager->GetGridHeight() == 1)
 	{
@@ -141,21 +125,17 @@ void UMoveExecution::Execute(const FBattleExecutionContext& Context, FBattleExec
 		return;
 	}
 
-	switch (CachedMoveData.MoveType)
+	switch (CachedMoveData.MoveMode)
 	{
-	case EMuksiBattleMoveType::Teleport:
-		StartTeleportMovement();
-		break;
-
-	case EMuksiBattleMoveType::Jump:
-		StartJumpMovement();
-		break;
-
-	case EMuksiBattleMoveType::GroundPath:
+	case EMuksiBattleMoveMode::SpeedBased:
+	case EMuksiBattleMoveMode::NotifyBased:
 		StartGroundPathMovement();
 		break;
 
-	case EMuksiBattleMoveType::None:
+	case EMuksiBattleMoveMode::Teleport:
+		StartTeleportMovement();
+		break;
+
 	default:
 		FinishMoveExecution();
 		break;
@@ -308,10 +288,185 @@ void UMoveExecution::StartGroundPathMovement()
     FMuksiBattleMovementFinished OnMovementFinished;
     OnMovementFinished.BindUObject(this, &UMoveExecution::HandleMovementFinished);
 
-    // ==========================================
-    // 7. 실제 이동 시작
-    // ==========================================
-    MovementComponent->StartPathMove(WorldPath, CachedMoveData.GroundMoveSpeed,OnMovementFinished);
+	// ==========================================
+	// 7. 이동 속도 계산
+	// ==========================================
+	float MoveSpeed = CachedMoveData.GroundMoveSpeed;
+
+	if (CachedMoveData.MoveMode ==
+		EMuksiBattleMoveMode::NotifyBased)
+	{
+		float Duration = 0.0f;
+
+		// MoveStart ~ MoveEnd 사이의 시간 계산
+		if (!CalculateNotifyMoveDuration(Duration))
+		{
+			UE_LOG(
+				LogTemp,
+				Warning,
+				TEXT("[MoveExecution] Failed to calculate notify duration.")
+			);
+
+			FinishMoveExecution();
+			return;
+		}
+
+		// 실제 이동 경로의 전체 길이 계산
+		double TotalDistance = 0.0;
+
+		FVector PreviousLocation =
+			MovingCharacter->GetActorLocation();
+
+		for (const FVector& PathLocation : WorldPath)
+		{
+			TotalDistance += FVector::Distance(
+				PreviousLocation,
+				PathLocation
+			);
+
+			PreviousLocation = PathLocation;
+		}
+
+		if (TotalDistance <= KINDA_SMALL_NUMBER)
+		{
+			FinishMoveExecution(true);
+			return;
+		}
+
+		// 이동 거리와 Notify 구간 시간으로 속도 계산
+		MoveSpeed = TotalDistance / Duration;
+
+		UE_LOG(
+			LogTemp,
+			Log,
+			TEXT("[MoveExecution] NotifyBased Move. Distance=%.2f Duration=%.3f Speed=%.2f"),
+			TotalDistance,
+			Duration,
+			MoveSpeed
+		);
+	}
+
+	// ==========================================
+	// 8. 실제 이동 시작
+	// ==========================================
+	MovementComponent->StartPathMove(
+		WorldPath,
+		MoveSpeed,
+		OnMovementFinished
+	);
+}
+
+bool UMoveExecution::CalculateNotifyMoveDuration(float& OutDuration) const
+{
+	OutDuration = 0.0f;
+
+    if (!IsValid(AnimationComponent.Get()) ||
+        !IsValid(MovingCharacter.Get()))
+    {
+        return false;
+    }
+
+    // 현재 재생 중인 Montage 가져오기
+    UAnimMontage* Montage =
+        AnimationComponent->GetCurrentMontage();
+
+    if (!IsValid(Montage))
+    {
+        return false;
+    }
+
+    // AnimInstance 가져오기
+    USkeletalMeshComponent* MeshComponent =
+        MovingCharacter->GetMeshComponent();
+
+    if (!IsValid(MeshComponent))
+    {
+        return false;
+    }
+
+    UAnimInstance* AnimInstance =
+        MeshComponent->GetAnimInstance();
+
+    if (!IsValid(AnimInstance))
+    {
+        return false;
+    }
+
+    // 시작 및 종료 Notify 시간
+    float StartTime = -1.0f;
+    float EndTime = -1.0f;
+
+    int32 StartCount = 0;
+    int32 EndCount = 0;
+
+    // Montage에 등록된 Notify 검색
+    for (const FAnimNotifyEvent& NotifyEvent : Montage->Notifies)
+    {
+        const UMuksiBattleExecutionAnimNotify* BattleNotify =
+            Cast<UMuksiBattleExecutionAnimNotify>(
+                NotifyEvent.Notify
+            );
+
+        if (!IsValid(BattleNotify))
+        {
+            continue;
+        }
+
+        if (BattleNotify->NotifyKey ==
+            CachedMoveData.StartNotifyKey)
+        {
+            StartTime = NotifyEvent.GetTriggerTime();
+            ++StartCount;
+        }
+
+        if (BattleNotify->NotifyKey ==
+            CachedMoveData.EndNotifyKey)
+        {
+            EndTime = NotifyEvent.GetTriggerTime();
+            ++EndCount;
+        }
+    }
+
+    // Notify 누락, 중복 및 시간 순서 검증
+    if (StartCount != 1 ||
+        EndCount != 1 ||
+        StartTime < 0.0f ||
+        EndTime <= StartTime)
+    {
+        UE_LOG(
+            LogTemp,
+            Warning,
+            TEXT("[MoveExecution] Invalid move notify range. Start=%s End=%s"),
+            *CachedMoveData.StartNotifyKey.ToString(),
+            *CachedMoveData.EndNotifyKey.ToString()
+        );
+
+        return false;
+    }
+
+    // Montage의 실제 재생 속도
+    const float PlayRate =
+        AnimInstance->Montage_GetEffectivePlayRate(Montage);
+
+    if (PlayRate <= KINDA_SMALL_NUMBER)
+    {
+        return false;
+    }
+
+    // 재생 속도를 반영한 이동 시간 계산
+    OutDuration = (EndTime - StartTime) / PlayRate;
+
+    UE_LOG(
+        LogTemp,
+        Log,
+        TEXT("[MoveExecution] Notify Duration. Start=%.3f End=%.3f PlayRate=%.3f Duration=%.3f"),
+        StartTime,
+        EndTime,
+        PlayRate,
+        OutDuration
+    );
+
+    return OutDuration > KINDA_SMALL_NUMBER;
 }
 
 void UMoveExecution::HandleMovementFinished(bool bInterrupted)
@@ -521,28 +676,34 @@ void UMoveExecution::RequestMovementEndAnimation()
 	if (!AnimationComponent || !bHasMoveData)
 		return;
 
-	FName EndSection = NAME_None;
-
-	switch (CachedMoveData.MoveType)
+	// SpeedBased에서만 Loop 종료 처리
+	if (CachedMoveData.MoveMode !=
+		EMuksiBattleMoveMode::SpeedBased)
 	{
-	case EMuksiBattleMoveType::GroundPath:
-		EndSection = CachedMoveData.GroundPathEndSection;
-		break;
-
-	case EMuksiBattleMoveType::Teleport:
-		EndSection = CachedMoveData.TeleportEndSection;
-		break;
-
-	default:
 		return;
 	}
+
+	const FName EndSection =
+		CachedMoveData.GroundPathEndSection;
 
 	if (EndSection.IsNone())
 		return;
 
-	const bool bJumpedToSection = AnimationComponent->JumpCurrentMontageToSection(EndSection);
+	const bool bJumpedToSection =
+		AnimationComponent->JumpCurrentMontageToSection(
+			EndSection
+		);
 
-	UE_LOG(LogTemp, Log, TEXT("[MoveExecution] Request End Section. MoveType=%d Section=%s Result=%s"), static_cast<int32>(CachedMoveData.MoveType), *EndSection.ToString(), bJumpedToSection ? TEXT("Success") : TEXT("Failed"));
+	UE_LOG(
+		LogTemp,
+		Log,
+		TEXT("[MoveExecution] Request End Section. MoveMode=%d Section=%s Result=%s"),
+		static_cast<int32>(CachedMoveData.MoveMode),
+		*EndSection.ToString(),
+		bJumpedToSection
+			? TEXT("Success")
+			: TEXT("Failed")
+	);
 }
 
 void UMoveExecution::FinishMoveExecution(bool bRequestEndAnimation)

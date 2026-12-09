@@ -160,15 +160,27 @@ bool UBattleTargetingSession::UpdateSelection(const FHexOffsetCoord& CandidateCo
     
     
     if (IsValid(GridManager.Get()) &&
-        GridManager->GetGridHeight() == 1 &&
-        LinearTargetingData.ActionMode ==
-            ELinearTargetActionMode::Stationary)
+    GridManager->GetGridHeight() == 1 &&
+    LinearTargetingData.ActionMode ==
+        ELinearTargetActionMode::Stationary)
     {
         return IsSelecting();
     }
     
-    if (!IsSelecting() || !CandidateCoord.IsValid())
+    if (!IsSelecting())
     {
+        return false;
+    }
+
+    if (!CandidateCoord.IsValid())
+    {
+        // 1차원 그리드에서는 마지막 Targeting 유지
+        if (IsValid(GridManager.Get()) &&
+            GridManager->GetGridHeight() == 1)
+        {
+            return false;
+        }
+
         ResetCurrentStep();
         return false;
     }
@@ -183,10 +195,9 @@ bool UBattleTargetingSession::UpdateSelection(const FHexOffsetCoord& CandidateCo
     {
         FTargetingStep Step;
 
-        // 새로운 LinearTargetingResolver를 이용한 검사
-        if (!EvaluateLinearMoveCandidate(CandidateCoord,Step))
+        // 유효하지 않은 좌표라면 마지막 Targeting 유지
+        if (!EvaluateLinearMoveCandidate(CandidateCoord, Step))
         {
-            ResetCurrentStep();
             return false;
         }
 
@@ -197,6 +208,8 @@ bool UBattleTargetingSession::UpdateSelection(const FHexOffsetCoord& CandidateCo
         NewResult.Step = Step;
 
         FTargetingGroup& Group = NewResult.Groups.AddDefaulted_GetRef();
+        
+        Group.Direction = Step.Direction;
 
         const int32 DeltaX = Step.TargetCoord.X - Step.OriginCoord.X;
 
@@ -206,7 +219,7 @@ bool UBattleTargetingSession::UpdateSelection(const FHexOffsetCoord& CandidateCo
 
         Group.PathRange = Distance;
 
-        // 시작 칸은 제외하고 목적지까지 저장
+        // 시작 칸은 제외하고 선택한 사거리까지 저장
         for (int32 Index = 1; Index <= Distance; ++Index)
         {
             const FHexOffsetCoord CurrentCoord(
@@ -216,6 +229,25 @@ bool UBattleTargetingSession::UpdateSelection(const FHexOffsetCoord& CandidateCo
 
             Group.PathCoords.Add(CurrentCoord);
         }
+
+        // 선택한 사거리를 효과 범위로 설정
+        Group.AffectedCoords = Group.PathCoords;
+
+        // 효과 범위에 포함된 캐릭터 조회
+        GridManager->GetCharactersAtCoords(
+            GridWorldType,
+            Group.AffectedCoords,
+            Group.Targets
+        );
+
+        // 스킬 사용자 자신과 유효하지 않은 대상 제외
+        Group.Targets.RemoveAll(
+            [this](const TObjectPtr<ABattleCharacterBase>& Target)
+            {
+                return !IsValid(Target.Get()) ||
+                       Target.Get() == SourceCharacter.Get();
+            }
+        );
 
         CurrentStepResult = MoveTemp(NewResult);
         return true;
@@ -324,9 +356,37 @@ ETargetingConfirmResult UBattleTargetingSession::ConfirmStep()
         // 계산된 범위 확정
         ConfirmedSteps.Add(CurrentStepResult);
 
-        // Stationary는 목적지 이동이 없으므로 상대 오프셋 0
         FTargetingStepIntent StepIntent;
         StepIntent.RelativeOffset = FHexCubeCoord();
+
+        // 단일 방향으로 설정된 Fixed Range
+        if (LinearTargetingData.Direction !=
+                ELinearTargetDirection::Both &&
+            CurrentStepResult.Groups.Num() == 1)
+        {
+            const FTargetingGroup& Group =
+                CurrentStepResult.Groups[0];
+
+            if (!Group.PathCoords.IsEmpty())
+            {
+                const FHexOffsetCoord& OriginCoord =
+                    CurrentStepResult.Step.OriginCoord;
+
+                const FHexOffsetCoord& EndCoord =
+                    Group.PathCoords.Last();
+
+                // 시작 위치 기준 상대적인 사거리
+                StepIntent.RelativeOffset =
+                    FHexGridMath::OffsetToCube(EndCoord) -
+                    FHexGridMath::OffsetToCube(OriginCoord);
+
+                // 사거리 끝 좌표
+                StepIntent.SelectedCoord = EndCoord;
+
+                // 이전 단계에서 구현한 Group 방향
+                StepIntent.Direction = Group.Direction;
+            }
+        }
 
         Intent.Reset();
         Intent.Steps.Add(MoveTemp(StepIntent));
@@ -359,6 +419,10 @@ ETargetingConfirmResult UBattleTargetingSession::ConfirmStep()
             FHexGridMath::OffsetToCube(Step.TargetCoord) -
             FHexGridMath::OffsetToCube(Step.OriginCoord);
 
+        // 선택한 절대 그리드 좌표 저장
+        StepIntent.SelectedCoord = Step.TargetCoord;
+
+        // 선택한 방향 저장
         StepIntent.Direction = Step.Direction;
 
         // 기존 결과 구조를 재사용
@@ -779,20 +843,67 @@ bool UBattleTargetingSession::EvaluateLinearMoveCandidate(const FHexOffsetCoord&
         return false;
     }
 
-    // Direction 및 MaxRange 검사
-    if (!FLinearTargetingResolver::IsMoveToTargetCoordValid(
+    // 선택 가능한 전체 좌표 수집
+    TArray<FHexOffsetCoord> SelectableCoords;
+
+    if (!FLinearTargetingResolver::CollectRangeCoords(
         GridManager.Get(),
         LinearTargetingData,
         OriginCoord,
         OpponentCoord,
-        CandidateCoord))
+        SelectableCoords))
     {
         return false;
     }
 
-    // 유효한 좌표라면 TargetingStep 생성
+    if (!GridManager->IsValidCoord(CandidateCoord) ||
+        CandidateCoord.Y != OriginCoord.Y)
+    {
+        return false;
+    }
+
+    const int32 CandidateDeltaX =
+        CandidateCoord.X - OriginCoord.X;
+
+    // 자기 위치 선택은 기존처럼 허용하지 않음
+    if (CandidateDeltaX == 0)
+    {
+        return false;
+    }
+
+    FHexOffsetCoord ResolvedCoord = FHexOffsetCoord::Invalid();
+    int32 BestDistance = MAX_int32;
+
+    // 마우스가 가리키는 방향에서 가장 가까운 유효 좌표 탐색
+    for (const FHexOffsetCoord& Coord : SelectableCoords)
+    {
+        const int32 DeltaX = Coord.X - OriginCoord.X;
+
+        // 마우스와 반대 방향인 좌표는 제외
+        if ((CandidateDeltaX > 0 && DeltaX <= 0) ||
+            (CandidateDeltaX < 0 && DeltaX >= 0))
+        {
+            continue;
+        }
+
+        const int32 Distance =
+            FMath::Abs(CandidateCoord.X - Coord.X);
+
+        if (Distance < BestDistance)
+        {
+            BestDistance = Distance;
+            ResolvedCoord = Coord;
+        }
+    }
+
+    if (!ResolvedCoord.IsValid())
+    {
+        return false;
+    }
+
+    // 보정된 좌표로 TargetingStep 생성
     OutStep.OriginCoord = OriginCoord;
-    OutStep.TargetCoord = CandidateCoord;
+    OutStep.TargetCoord = ResolvedCoord;
 
     return true;
 }

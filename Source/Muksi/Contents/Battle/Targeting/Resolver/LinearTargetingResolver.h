@@ -15,15 +15,15 @@ class ABattleCharacterBase;
 /**
  * 1차원 전투에서 Targeting 설정을 해석한다.
  *
- * 현재 단계:
  * - Direction
+ * - ActionMode
  * - MaxRange
  *
- * 추후 추가:
- * - ActionMode
- * - EncounterPolicy
- * - 이동 종료 좌표 계산
+ * 선택 방향, 사거리 및 효과 범위를 계산한다.
+ * 실제 캐릭터 이동 및 EncounterPolicy는
+ * MoveExecution에서 처리한다.
  */
+
 class MUKSI_API FLinearTargetingResolver
 {
 public:
@@ -85,4 +85,13 @@ public:
 		const FTargetingIntent& TargetingIntent,
 		FTargetingResult& OutResult
 	);
+	
+	static bool BuildInheritedTargetingResult(
+	ABattleCharacterBase* Attacker,
+	ABattleGridManager* GridManager,
+	EBattleSimulationWorldType WorldType,
+	const FLinearTargetingData& NewTargetingData,
+	const FTargetingResult& PreviousResult,
+	FTargetingResult& OutResult
+);
 };

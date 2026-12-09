@@ -12,12 +12,15 @@ enum class ELinearTargetDirection : uint8
 	Both
 };
 
-// 대상 지점까지 이동하는지 여부
+// 사거리 선택 방식
 UENUM(BlueprintType)
 enum class ELinearTargetActionMode : uint8
 {
-	Stationary,
-	MoveToTarget
+	// 고정 사거리
+	Stationary UMETA(DisplayName = "Fixed Range"),
+
+	// 최대 사거리 이내에서 위치 선택
+	MoveToTarget UMETA(DisplayName = "Selectable Range")
 };
 
 // 1차원 타일 선택 규칙 데이터

@@ -24,6 +24,7 @@ private:
 	void StartTeleportMovement();
 	void StartJumpMovement();
 	void StartGroundPathMovement();
+	bool CalculateNotifyMoveDuration(float& OutDuration) const;
 
 	bool ValidateDestination() const;
 	bool CommitGridMovement();

@@ -34,4 +34,11 @@ struct FTargetingGroup
 		PathRange = 0;
 		Targets.Empty();
 	}
+	// 해당 Group의 사거리 끝 좌표 반환
+	FHexOffsetCoord GetRangeEndCoord() const
+	{
+		return PathCoords.IsEmpty()
+			? FHexOffsetCoord::Invalid()
+			: PathCoords.Last();
+	}
 };

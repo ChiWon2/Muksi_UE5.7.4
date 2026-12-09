@@ -19,8 +19,36 @@ void UPlayMontageExecution::Execute(const FBattleExecutionContext& Context, FBat
 
 	if (!MontageData || MontageData->AnimKey.IsNone() || (!MontageData->bUseCharacterMontage && MontageData->Montage.IsNull()))
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("[PlayMontageExecution] Invalid montage execution data."));
+		UE_LOG(
+		LogTemp,
+		Warning,
+		TEXT("[PlayMontageExecution] Invalid montage execution data. "
+			 "Card=%s Attacker=%s World=%d "
+			 "HasData=%s AnimKey=%s "
+			 "UseCharacterMontage=%s Montage=%s"),
+
+		*GetNameSafe(Context.Card.Get()),
+		*GetNameSafe(Context.Attacker.Get()),
+		static_cast<int32>(Context.GridWorldType),
+
+		MontageData
+			? TEXT("true")
+			: TEXT("false"),
+
+		MontageData
+			? *MontageData->AnimKey.ToString()
+			: TEXT("Invalid"),
+
+		MontageData
+			? (MontageData->bUseCharacterMontage
+				? TEXT("true")
+				: TEXT("false"))
+			: TEXT("Invalid"),
+
+		MontageData
+			? *MontageData->Montage.ToSoftObjectPath().ToString()
+			: TEXT("Invalid")
+	);
 
 		FinishPlayMontage();
 		return;

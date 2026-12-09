@@ -24,30 +24,30 @@ struct FDamageExecutionData : public FBattleExecutionData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	EBattleExecutionTargetPolicy TargetPolicy = EBattleExecutionTargetPolicy::TargetingResult;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage", meta = (ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage", meta = (ClampMin = "0"))
 	int32 DamageValue = 0;
 
-	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, Instanced, BlueprintReadWrite, Category = "Damage")
 	TArray<TObjectPtr<UMuksiDamageModifier>> DamageModifiers;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	EDamageDefensePolicy DefensePolicy = EDamageDefensePolicy::ApplyDefense;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	bool bTriggerHitReaction = true;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FX")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "FX")
 	FName HitFXDataAssetKey = NAME_None;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Presentation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Presentation")
 	FName FloatingTextStyleKey = TEXT("Damage");
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	EDamageCalculationMode CalculationMode = EDamageCalculationMode::Fixed;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Damage")
 	bool bTriggerStatusEffectReactions = true;
 };
