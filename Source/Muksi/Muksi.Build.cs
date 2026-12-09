@@ -37,7 +37,9 @@ public class Muksi : ModuleRules
         {
             "CinematicCamera",
             "RenderCore",
-            "RHI"
+            "RHI",
+            "Slate",
+            "SlateCore"
         });
 
         // Uncomment if you are using Slate UI
