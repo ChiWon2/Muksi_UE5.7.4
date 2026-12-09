@@ -75,3 +75,6 @@ DerivedDataCache/*
 
 #Ignore Assets 
 Content/Assets/IgnoreAssets/
+
+# World map distributed externally; keep its Unreal package path unchanged.
+/Content/Maps/ForPV/L_World_PV.umap

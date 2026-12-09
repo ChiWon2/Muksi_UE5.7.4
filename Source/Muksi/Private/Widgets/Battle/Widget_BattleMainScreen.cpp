@@ -39,7 +39,7 @@
 #include "Muksi/Widgets/Battle/StatusHUD/BattleStatusHUDWidget.h"
 
 
-void UWidget_BattleMainScreen::HandleBattleActionPresentationRequested(const FBattleAction& BattleAction)
+void UWidget_BattleMainScreen::HandleBattleActionPresentationRequested(const FBattleAction& BattleAction) 
 {
 	UE_LOG(
 		LogTemp,

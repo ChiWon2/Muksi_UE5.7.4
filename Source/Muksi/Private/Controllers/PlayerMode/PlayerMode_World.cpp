@@ -9,7 +9,8 @@
 #include "Muksi/Contents/Travel/Public/Components/WorldMap/WorldMapMarkerComponent.h"
 #include "Muksi/Dialogue/DialogueSubsystem.h"
 
-#include "Blueprint/AIBlueprintHelperLibrary.h"
+#include "Navigation/NavFilter_RoadPreferred.h"
+#include "Navigation/RoadNavigationLibrary.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
@@ -17,6 +18,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "UnrealClient.h"
+
+UPlayerMode_World::UPlayerMode_World()
+{
+	NavigationFilterClass = UNavFilter_RoadPreferred::StaticClass();
+}
 
 void UPlayerMode_World::EnterMode(AMuksiPlayerController* PlayerController)
 {
@@ -133,9 +139,9 @@ void UPlayerMode_World::RequestWorldMove(const FVector& Destination, const FVect
 	const FAIRequestID PreviousRequest = PreviousComponent ? PreviousComponent->GetCurrentRequestId() : FAIRequestID::InvalidRequest;
 	const FAIRequestID PreviouslyTrackedRequest = ActiveMoveRequest;
 
-	// SimpleMove aborts the previous request synchronously before starting its replacement.
+	// The filtered move aborts the previous request synchronously before starting its replacement.
 	ActiveMoveRequest = FAIRequestID::InvalidRequest;
-	UAIBlueprintHelperLibrary::SimpleMoveToLocation(PC, Destination);
+	URoadNavigationLibrary::MoveToLocationWithFilter(PC, Destination, NavigationFilterClass);
 
 	UPathFollowingComponent* PathFollowing = PC->FindComponentByClass<UPathFollowingComponent>();
 	SetTrackedPathFollowing(PathFollowing);
